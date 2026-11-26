@@ -2,7 +2,7 @@
 // Network-first for the app shell (HTML/JS/manifest) so updates roll out the
 // moment the player is online; cache-first for static icons. Falls back to the
 // cache when offline so the installed PWA still launches.
-const VERSION = "joshua1-v49";
+const VERSION = "joshua1-v50";
 const ASSETS = [
   "./",
   "./index.html",
@@ -22,7 +22,6 @@ const ASSETS = [
   "./src/audio.js",
   "./src/road.js",
   "./src/maps.js",
-  "./src/scoring.js",
   "./src/scenery.js",
   "./src/hud.js",
   "./src/pwa.js",
@@ -31,12 +30,10 @@ const ASSETS = [
   // These four were missing, so an OFFLINE launch of the installed PWA failed on
   // main.js's imports. Keep this list in step with main.js's import block.
   "./src/garage.js",
-  "./src/ghost.js",
-  "./src/daily.js",
+  "./src/career.js",
   "./src/entities/player.js",
   "./src/entities/traffic.js",
-  "./src/entities/pickups.js",
-  "./src/entities/cops.js",
+  "./src/entities/racers.js",
   "./src/entities/smoke.js"
 ];
 

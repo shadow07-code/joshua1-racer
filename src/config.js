@@ -169,7 +169,7 @@ export const RACE = {
   draftSpeedBonus: 0.04,
   aiNitroTrickle: 0.02,     // a rival's bar also fills slowly on its own (/s)...
   aiNitroPerPass: 0.06,     // ...and from each close pass through traffic
-  aiBrake: 12,              // m/s^2 a boxed-in rival backs off at
+  aiBrake: 18,              // m/s^2 a boxed-in rival backs off at
   // PAINT-TRADING between racers (resolveBumps): never a crash, never a life.
   bumpCooldown: 0.25,       // s before the same car can bump again
   bumpRearScrub: 0.06,      // rear-ender: the car behind drops to the front car's speed, less this

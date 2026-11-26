@@ -1,9 +1,10 @@
-// Verifies the five-change "fun pass" against the REAL main.js (see harness.mjs).
+// Verifies the feel systems that carried over into the racing game, against
+// the REAL main.js (see harness.mjs). Racing itself is tested in verify_race.
 globalThis.__EXTRA_EXPORTS = ["updateWreck"];
 const H = await import("./harness.mjs");
 const { M, REC } = H;
 const { g, STATES } = M;
-const { PALETTE, RACE, PHYS, W, H: CH, PLAYER_Y, SCORE, DAYNIGHT } = await import("../src/config.js");
+const { PALETTE, RACE, PHYS, W, H: CH, PLAYER_Y, DAYNIGHT } = await import("../src/config.js");
 const hud = await import("../src/hud.js");
 
 const R = [];
@@ -11,18 +12,18 @@ const add = (label, pass, detail = "") => R.push([label, !!pass, detail]);
 const WHITE = PALETTE[1], GOLD = PALETTE[5];
 const within = (r, x0, y0, x1, y1) => r.x >= x0 && r.x <= x1 && r.y >= y0 && r.y <= y1;
 // A fresh race, driven "blind" (no steering) for `settle` seconds to get up to
-// speed. Invulnerable while settling: the opening is busy enough that a blind
-// car WILL hit traffic. No nitrous canisters while it settles either: a blind
-// car that happens to run one over starts a NITROUS BOOST, and every test
-// after it would start at the wrong speed. Then every test-relevant state is
-// put back to clean.
+// speed. Invulnerable while settling: a blind car WILL hit traffic. The rivals
+// are taken off the road so they can't bump the car out of a test's set-up
+// (racing is verify_race's job). Then every test-relevant state is put back to
+// clean.
 const fresh = (settle = 0) => {
   H.seed(7); if (g.state !== STATES.TITLE) g.state = STATES.TITLE; H.tick(); H.startRace();
-  for (let i = 0; i < Math.round(settle * 60); i++) { g.player.invuln = 99; g.player.lives = 3; g.pickups.list.length = 0; H.tick(); }
+  g.racers.length = 0;
+  for (let i = 0; i < Math.round(settle * 60); i++) { g.player.invuln = 99; g.player.lives = 3; H.tick(); }
   if (settle) {
     H.run(0.5);   // let any freeze / shove from the settle finish
-    Object.assign(g.player, { invuln: 0, lives: 3, bounce: 0 });
-    Object.assign(g, { combo: 0, comboTimer: 0, chainPts: 0, tallyTimer: 0, hitStop: 0, hitStopCool: 0, nitroMeter: 0, nitroArmed: false, crashFlash: 0, crashFx: 0 });
+    Object.assign(g.player, { invuln: 0, lives: 3, bounce: 0, nitro: 0, boost: 0 });
+    Object.assign(g, { chain: 0, chainTimer: 0, hitStop: 0, hitStopCool: 0, crashFlash: 0, crashFx: 0 });
   }
 };
 const liveCar = () => g.traffic.list.find((c) => !c.smashed && !c.oncoming);
@@ -61,252 +62,11 @@ if (sections.includes("0")) {
   add("0c ...and the white contact burst at the car", REC.list.some((r) => r.c === WHITE && Math.abs(r.y - PLAYER_Y) <= 8));
   // Tap-fired nitrous: its 80 ms freeze must show the fire flash.
   fresh(8);
-  g.nitroArmed = true;
+  g.player.nitro = 1;
   M.fireNitro();
   REC.on = true; REC.list = []; H.tick(); REC.on = false;
   const white = REC.list.filter((r) => r.c === WHITE && r.w === 2 && r.h === 2).length;
   add("0d the nitrous fire freeze shows its white flash", g.hitStop > 0 && white > 200, `${white} white cells, hitStop ${g.hitStop}`);
-}
-
-// ═══ 1. NITROUS BOOST — only a speed boost, and a hit is still a hit ═════════
-if (sections.includes("1")) {
-  const btn = document.getElementById("btn-nitro");
-  fresh(10); quietRoad();
-  // Earn it: an unbroken chain of combo-tier shaves arms it.
-  let shaved = 0;
-  for (let i = 0; i < RACE.nitroNearMisses; i++) if (nearMiss()) shaved++;
-  H.tick();
-  add("1a an unbroken chain of nitroNearMisses shaves arms the nitrous", g.nitroArmed && shaved === RACE.nitroNearMisses, `armed ${g.nitroArmed}, ${shaved} shaves, meter ${g.nitroMeter}`);
-  add("1b ...calls NITRO READY! and shows the NITRO button", g.shieldMsg === "NITRO READY!" && btn.classList.contains("show"));
-  // Fire it with Enter (the button's desktop twin).
-  H.key("Enter"); H.key("Enter", "keyup"); H.tick();
-  add("1c firing starts the boost and hides the button", g.player.boost > 0 && !g.nitroArmed && g.shieldMsg === "NITRO!", `boost ${g.player.boost}`);
-  H.tick();
-  add("1d ...the button is gone while it runs", !btn.classList.contains("show"));
-  H.run(3);
-  add("1e it is a real speed boost: past normal top speed, capped at boostFactor",
-    g.player.speed > PHYS.maxSpeed && g.player.speed <= PHYS.maxSpeed * PHYS.boostFactor + 1e-9, `speed ${g.player.speed.toFixed(2)} (top ${PHYS.maxSpeed})`);
-  // No invincibility: a car dead ahead is a crash like any other.
-  const lives0 = g.player.lives, sc0 = g.scoreState.score;
-  const car = { skin: SKIN, z: g.player.z + 1, x: g.player.x, laneIdx: 0, speed: 5, cruise: 5, passed: false, nearMissed: false,
-    driftVx: 0, pendingDriftVx: 0, signalT: 0, sigPhase: 0, closingVx: 0 };
-  g.traffic.list.push(car);
-  H.tick();
-  add("1f a hit during the boost costs a life (no invincibility)", g.player.lives === lives0 - 1, `lives ${lives0} -> ${g.player.lives}`);
-  add("1g ...nothing is smashed off the road, and no smash scores", !car.smashed && g.scoreState.score - sc0 < 50, `+${(g.scoreState.score - sc0).toFixed(1)}`);
-  add("1h ...and the hit puts the boost out", g.player.boost === 0);
-  // The frame the end is processed (after the impact freeze) locks the meter;
-  // passes after it burn the cooldown down as usual.
-  let k = 0; while (g.nitroOn && k++ < 60) H.tick();
-  add("1i the boost's end locks the meter for the cooldown", !g.nitroOn && g.nitroCooldown === RACE.nitroCooldownPasses, `cooldown ${g.nitroCooldown}`);
-  add("1j no smash machinery is left", M.registerSmash === undefined && M.unleashRampage === undefined && !("smashFx" in g) && RACE.rampageDuration === undefined);
-  // A nitrous canister fires one instantly, and it runs out on its own.
-  fresh(10); quietRoad();
-  g.pickups.list.push({ z: g.player.z + 2, x: g.player.x, alive: true, bob: 0 });
-  let n = 0; while (!g.nitroOn && n++ < 60) H.tick();
-  add("1k a nitrous canister fires a boost instantly", g.nitroOn && g.player.boost > 0 && g.nitrosUsed === 1, `boost ${g.player.boost}`);
-  H.run(RACE.nitroDuration + 0.2);
-  add("1l it runs out after nitroDuration", g.player.boost === 0 && !g.nitroOn);
-  H.run(8);
-  add("1m ...and the speed settles back under normal top speed", g.player.speed <= PHYS.maxSpeed + 1e-9, `speed ${g.player.speed.toFixed(2)}`);
-  // An early boost never ages the run: difficulty keys on the PACE (speed with
-  // the nitrous taken off), while the top-speed stat keeps the real figure.
-  fresh(8); quietRoad();
-  g.nitroArmed = true; M.fireNitro();
-  for (let i = 0; i < 60 * 5; i++) { g.player.invuln = 99; H.tick(); }
-  add("1n an early boost hits 200+ km/h (the stat records it)", g.topSpeedKmh > 200, `top ${g.topSpeedKmh}`);
-  add("1o ...but the run's pace stays below the knee", g.paceKmh < PHYS.kneeKmh, `pace ${g.paceKmh}`);
-  add("1p ...so nothing harder unlocked: no density ramp, top-speed bump, chopper, wrong-way cars or canisters",
-    g.densityMul === 1 && !g.hitTopSpeed && !g.cops.active && g.paceKmh < RACE.oncomingFromKmh && g.pickups.nextZ == null,
-    JSON.stringify({ d: g.densityMul, top: g.hitTopSpeed, cops: g.cops.active, pace: g.paceKmh, can: g.pickups.nextZ }));
-}
-
-// ═══ 2. CHAIN BANKED — a chain ends with a receipt ═══════════════════════════
-if (sections.includes("2")) {
-  fresh(6); quietRoad();
-  const b0 = H.audioCalls("sfxChainBank").length;
-  let ok = true;
-  for (let i = 0; i < 6; i++) ok = nearMiss() && ok;
-  add("2a six controlled combo near misses land", ok && g.combo === 6, `combo ${g.combo}`);
-  const pts = g.chainPts;
-  add("2b the chain tallies exactly what it scored (70+70+140+140+140+210)", pts === 770, `chainPts ${pts}`);
-  add("2c no receipt while the chain is still alive", g.tallyTimer === 0);
-  // Let it lapse. Watch the frame it banks.
-  let n = 0;
-  while (g.combo > 0 && n++ < 400) H.tick();
-  add("2d the lapse banks it: CHAIN X6 +770", g.tallyN === 6 && g.tallyPts === 770 && g.tallyTimer > 0, `n ${g.tallyN} pts ${g.tallyPts} timer ${g.tallyTimer}`);
-  const bank = H.audioCalls("sfxChainBank");
-  add("2e ka-ching plays once, sized by the multiplier (x3)", bank.length - b0 === 1 && bank[bank.length - 1][1] === 3, JSON.stringify(bank.slice(b0)));
-  add("2f chain points reset after banking", g.chainPts === 0);
-  REC.on = true; REC.list = []; H.tick(); REC.on = false;
-  add("2g first beat STAMPS in gold at the banner spot", REC.list.some((r) => r.c === GOLD && r.y === 11 && r.h === 11));
-  H.run(0.3);
-  REC.on = true; REC.list = []; H.tick(); REC.on = false;
-  add("2h then settles: black plate with emerald trim", REC.list.some((r) => r.c === EMERALD && r.y === 11 && r.h === 1) && REC.list.some((r) => r.c === PALETTE[0] && r.y === 11 && r.h === 11));
-  H.run(RACE.chainTallySeconds);
-  REC.on = true; REC.list = []; H.tick(); REC.on = false;
-  add("2i gone after chainTallySeconds", g.tallyTimer === 0 && !REC.list.some((r) => r.c === EMERALD && r.y === 11));
-  // A short chain (below the x2 banner) gets nothing.
-  const b1 = H.audioCalls("sfxChainBank").length;
-  nearMiss(); nearMiss();
-  n = 0; while (g.combo > 0 && n++ < 400) H.tick();
-  add("2j a 2-long chain (never showed the banner) banks nothing", H.audioCalls("sfxChainBank").length === b1 && g.tallyTimer === 0);
-  // A crash drops the chain with no receipt.
-  for (let i = 0; i < 4; i++) nearMiss();
-  const b2 = H.audioCalls("sfxChainBank").length;
-  g.player.invuln = 0;
-  M.takeHit(1.5);
-  add("2k a crash zeroes the chain", g.chainPts === 0 && g.combo === 0);
-  H.run(3.2);
-  add("2l ...and never banks it", H.audioCalls("sfxChainBank").length === b2 && g.tallyTimer === 0);
-  // A new chain takes the banner back from a showing receipt.
-  for (let i = 0; i < 3; i++) nearMiss();
-  n = 0; while (g.combo > 0 && n++ < 400) H.tick();
-  add("2m (setup) a receipt is showing", g.tallyTimer > 0);
-  for (let i = 0; i < 3; i++) nearMiss();
-  REC.on = true; REC.list = []; H.tick(); REC.on = false;
-  add("2n a new x2 chain takes the spot back (receipt hidden)", g.tallyTimer > 0 && !REC.list.some((r) => r.c === EMERALD && r.y === 11 && r.h === 1), `timer ${g.tallyTimer}`);
-}
-
-// ═══ 3. NEW BEST, LIVE — the record falls during the run, not after it ═══════
-if (sections.includes("3")) {
-  fresh();
-  const hiKey = `joshua1.hiscore.v3.${g.scoreState.map}.${g.scoreState.difficulty}`;
-  const raceWith = (hi, world) => {
-    if (hi) H.LS.set(hiKey, String(hi)); else H.LS.delete(hiKey);
-    g.state = STATES.TITLE; H.tick();
-    g.world = world || { score: 0, name: "" };
-    H.startRace(); H.tick();
-  };
-  const flour = () => H.audioCalls("playFlourish").length;
-  const bestTag = () => REC.list.some((r) => r.c === EMERALD && r.y >= 2 && r.y <= 6 && r.x >= 56 && r.x <= 71);
-  const goldMsg = () => REC.list.some((r) => r.c === GOLD && r.y >= ((CH * 0.40) | 0) - 2 && r.y <= ((CH * 0.40) | 0) + 14 && r.w <= 2);
-
-  // First-ever run: nothing to beat.
-  raceWith(0);
-  let f0 = flour();
-  g.scoreState.score = 5000; H.tick();
-  add("3a first-ever run (no best yet): no call-out", !g.bestBeaten && g.shieldMsg !== "NEW BEST!" && flour() === f0);
-
-  raceWith(3000);
-  add("3b the run knows the best it is chasing", g.bestMark === 3000 && !g.bestBeaten);
-  REC.on = true; REC.list = []; H.tick(); REC.on = false;
-  add("3c no BEST tag before it is beaten", !bestTag());
-  f0 = flour();
-  g.scoreState.score = 2999.9; H.tick();
-  add("3d crossing the best fires NEW BEST! the same frame", g.bestBeaten && g.shieldMsg === "NEW BEST!" && g.shieldMsgTimer > 1.9);
-  add("3e ...with the flourish, once", flour() - f0 === 1);
-  add("3f ...and the HUD score strobes", g.scoreFlash > 1.0);
-  // The call-out blinks gold/white every 90 ms: sample both phases.
-  let sawGold = false;
-  for (let i = 0; i < 12 && !sawGold; i++) { REC.on = true; REC.list = []; H.tick(); REC.on = false; sawGold = goldMsg(); }
-  add("3g the call-out is drawn in GOLD (not the power-up emerald)", sawGold);
-  H.run(1.5);
-  REC.on = true; REC.list = []; H.tick(); REC.on = false;
-  add("3h a BEST tag rides beside the score afterwards", bestTag());
-  H.run(2);
-  add("3i it fires only once per run", flour() - f0 === 1 && g.scoreFlash === 0);
-  add("3j the score itself is untouched by the call-out", g.scoreState.score > 3000 && g.scoreState.score < 3400, g.scoreState.score);
-
-  // World #1: a different player, above your best.
-  raceWith(3000, { score: 9000, name: "RIVAL" });
-  add("3k world #1 above your best is chased", g.worldMark === 9000);
-  g.scoreState.score = 2999.9; H.tick();
-  f0 = flour();
-  g.scoreState.score = 8999.9; H.tick();
-  add("3l passing the world #1 fires WORLD RECORD!", g.worldBeaten && g.shieldMsg === "WORLD RECORD!" && flour() - f0 === 1);
-  raceWith(3000, { score: 9000, name: g.playerName });
-  add("3m no world call-out when the #1 is YOU", g.worldMark === 0);
-  raceWith(3000, { score: 2000, name: "RIVAL" });
-  add("3n no world call-out when #1 is below your own best", g.worldMark === 0);
-  H.LS.delete(hiKey);
-}
-
-// ═══ 4. THE WRECK — the run-ending crash plays out before the results ═══════
-if (sections.includes("4")) {
-  // A survivable crash is unchanged: no wreck, the race goes on.
-  fresh(6);
-  g.player.invuln = 0; M.takeHit(1.5);
-  add("4a a survivable crash does NOT start a wreck", g.wreck === 0 && g.state === STATES.RACE && g.player.lives === 2);
-
-  await new Promise((r) => setTimeout(r, 30));   // let the Track-1 MP3 "decode"
-  fresh(8);
-  const t0 = H.audioCalls("tapeStopMusic").length, e0 = H.audioCalls("engineWindDown").length;
-  const s0 = H.audioCalls("startMusic").length;
-  g.player.lives = 1; g.player.invuln = 0;
-  // A real fatal collision, through the real collision path.
-  const car = liveCar(); car.z = g.player.z + 1; car.x = g.player.x;
-  const z0 = g.player.z;
-  REC.on = true; REC.list = []; H.tick(); REC.on = false;
-  const score0 = g.scoreState.score, time0 = g.raceTime, passed0 = g.traffic.passedCount;
-  add("4b the fatal hit starts the wreck instead of cutting to GAME OVER", g.state === STATES.RACE && g.wreck > 0 && g.player.lives === 0, `state ${g.state} wreck ${g.wreck}`);
-  add("4c ...with the crash's impact freeze", g.hitStop > 0);
-  add("4d music tape-stops and the engine winds down, once each",
-    H.audioCalls("tapeStopMusic").length - t0 === 1 && H.audioCalls("engineWindDown").length - e0 === 1);
-  // The crash flash + shards now actually render on the final crash.
-  REC.on = true; REC.list = []; H.tick(); REC.on = false;
-  const red = REC.list.filter((r) => r.c === PALETTE[6] || r.c === PALETTE[7]).length;
-  add("4e the final crash's RED FLASH is finally drawn", red > 100, `${red} red rects`);
-  add("4f the wreck is solid (no respawn blink)", g.player.invuln === 0);
-  // Play it out, sampling as we go.
-  const trafficZ0 = g.traffic.list.filter((c) => !c.smashed).map((c) => c.z);
-  let frames = 0, sawFade = 0, firstFade = -1, maxYs = new Set();
-  while (g.state === STATES.RACE && frames++ < 200) {
-    REC.on = true; REC.list = []; H.tick(); REC.on = false;
-    const ys = new Set(REC.list.filter((r) => r.c === PALETTE[0] && r.x === 0 && r.w === W && r.h === 1 && r.y !== CH - 1).map((r) => r.y));
-    if (ys.size) { sawFade++; if (firstFade < 0) firstFade = frames; }
-    if (ys.size > maxYs.size) maxYs = ys;
-    if (frames === 20) {
-      add("4g during the wreck: score, time and pass count are frozen",
-        g.scoreState.score === score0 && g.raceTime === time0 && g.traffic.passedCount === passed0,
-        `score ${score0}->${g.scoreState.score} time ${time0}->${g.raceTime} passed ${passed0}->${g.traffic.passedCount}`);
-      const moved = g.traffic.list.filter((c) => !c.smashed).some((c, i) => trafficZ0[i] != null && Math.abs(c.z - trafficZ0[i]) > 0.05);
-      add("4h ...while the world keeps moving (slow motion)", moved);
-    }
-  }
-  const secs = frames / 60;
-  add("4i results arrive after freeze + wreckSeconds", g.state === STATES.GAME_OVER && Math.abs(secs - (RACE.crashHitStop + RACE.wreckSeconds)) < 0.06, `${secs.toFixed(3)} s`);
-  add("4j the car coasts only a few metres", g.player.z - z0 < 6 && g.player.z >= z0, `${(g.player.z - z0).toFixed(2)} m`);
-  const want = new Set();
-  for (let y = 0; y < CH; y += 4) for (const k of [0, 2, 1]) if (y + k !== CH - 1) want.add(y + k);
-  const fadeAt = (firstFade / 60) - RACE.crashHitStop;
-  add("4k the close to black starts ~55% into the wreck, not before", Math.abs(fadeAt - 0.55 * RACE.wreckSeconds) < 0.04, `${fadeAt.toFixed(3)} s`);
-  add("4k2 ...and ends at 3 rows in every 4, exactly", [...want].every((y) => maxYs.has(y)) && maxYs.size === want.size, `${maxYs.size} vs ${want.size}`);
-  add("4l the run's score is exactly what it was at impact", Math.floor(g.scoreState.score) === Math.floor(score0));
-  // Audio automation actually scheduled (Track 1 is the default).
-  const rate = H.AUDIO_LOG.find((l) => l.param === "playbackRate" && l.m === "exponentialRampToValueAtTime");
-  add("4m Track 1 playback rate ramps down (tape-stop)", rate && rate.a[0] === 0.3, JSON.stringify(rate && rate.a));
-  // Retry guard: a thumb still tapping just after the results appear is ignored...
-  H.run(0.3); H.touch(); H.tick();
-  add("4n a tap 0.3 s into the results does NOT retry", g.state === STATES.GAME_OVER);
-  H.run(0.2); H.touch(); H.tick();
-  add("4o a tap after retryGuard (0.45 s) retries", g.state === STATES.COUNTDOWN || g.state === STATES.RACE, g.state);
-  // Pausing mid-wreck (the pause button, or the phone locking) must FINISH the
-  // run — never leave a dead run paused where RESTART/QUIT would discard it.
-  for (const how of ["pause button", "app backgrounded"]) {
-    fresh(8);
-    g.player.lives = 1; g.player.invuln = 0;
-    const c2 = liveCar(); c2.z = g.player.z + 1; c2.x = g.player.x;
-    H.tick(); H.run(0.3);
-    H.LS.delete("joshua1.lb.pending.v3");
-    const sm = H.audioCalls("startMusic").length;
-    if (how === "pause button") { for (const fn of document.getElementById("btn-pause")._l.click || []) fn({}); }
-    else { H.key("", "blur"); }
-    add(`4p ${how} mid-wreck goes straight to the results`, g.state === STATES.GAME_OVER, g.state);
-    await new Promise((r) => setTimeout(r, 0));          // (the submit is async)
-    const sent = JSON.parse(H.LS.get("joshua1.lb.pending.v3") || "null");
-    add(`4q ...with the run submitted (queued offline)`, sent && sent.score === Math.floor(g.scoreState.score), JSON.stringify(sent));
-    add(`4r ...and no music revived`, H.audioCalls("startMusic").length === sm);
-  }
-  // Escape during the wreck can't dodge the banking either.
-  fresh(8);
-  g.player.lives = 1; g.player.invuln = 0;
-  const c3 = liveCar(); c3.z = g.player.z + 1; c3.x = g.player.x;
-  H.tick(); H.run(0.2);
-  H.key("Escape"); H.key("Escape", "keyup");
-  H.run(1.2);
-  add("4s Escape mid-wreck still ends in the results (submitted), not the title", g.state === STATES.GAME_OVER, g.state);
-  if (g.state !== STATES.TITLE) { H.key("Escape"); H.key("Escape", "keyup"); H.tick(); }
 }
 
 // ═══ 6. SHAVES JUDGED HONESTLY — closest approach, against the real hitbox ═══
@@ -315,7 +75,7 @@ if (sections.includes("6")) {
   const EDGE = PHYS.carHalfWidth + (SKIN.w * SKIN.scale / 2) * 0.85 * 0.70;   // centre distance where hitboxes meet
   const shave = (daylight) => {
     H.run(0.6);                                   // clear the hit-stop throttle
-    const w0 = H.audioCalls("sfxWhoosh").length, p0 = H.audioCalls("sfxPerfect").length, c0 = g.combo, pts0 = g.chainPts;
+    const w0 = H.audioCalls("sfxWhoosh").length, p0 = H.audioCalls("sfxPerfect").length, c0 = g.chain, n0 = g.player.nitro;
     const c = { skin: SKIN, z: g.player.z + 3, x: g.player.x + EDGE + daylight, laneIdx: 0, speed: 5, cruise: 5,
       passed: false, nearMissed: false, driftVx: 0, pendingDriftVx: 0, signalT: 0, sigPhase: 0, closingVx: 0 };
     g.traffic.list.push(c);
@@ -323,7 +83,7 @@ if (sections.includes("6")) {
     while (!c.nearMissed && n++ < 120) H.tick();
     stopped = g.hitStop > 0;
     return { whoosh: H.audioCalls("sfxWhoosh").length - w0, perfect: H.audioCalls("sfxPerfect").length - p0,
-      combo: g.combo - c0, pts: g.chainPts - pts0, stopped, lives: g.player.lives };
+      combo: g.chain - c0, nitro: +(g.player.nitro - n0).toFixed(4), stopped, lives: g.player.lives };
   };
   let r = shave(1);
   add("6a sprites touching (1 px daylight): PERFECT!, whoosh and the freeze", r.perfect === 1 && r.whoosh === 1 && r.stopped && r.combo === 1 && r.lives === 3, JSON.stringify(r));
@@ -333,10 +93,12 @@ if (sections.includes("6")) {
   add("6c comfortable (8 px): a near miss, quietly (no whoosh)", r.whoosh === 0 && r.perfect === 0 && r.combo === 1, JSON.stringify(r));
   r = shave(18 - EDGE + 1);
   add("6d outside the old 18 px window: nothing", r.combo === 0 && r.whoosh === 0, JSON.stringify(r));
-  // Score keeps its old scale: centre distance 12 px -> 60 x mult x (1 + 0.5 x 1/3) = 70.
-  g.combo = 0; g.chainPts = 0; H.run(3);
+  // Nitro keeps the old precision scale: centre distance 12 px is tightness 1/3,
+  // so the first pass of a chain fills nitroPerNearMiss x (1 + 0.5 x 1/3).
+  g.chain = 0; g.chainTimer = 0; g.player.nitro = 0; H.run(3);
   r = shave(12 - EDGE);
-  add("6e score is unchanged: a 12 px pass pays exactly 70 at x1", r.pts === 70, JSON.stringify(r));
+  const want = +(RACE.nitroPerNearMiss * (1 + 0.5 / 3)).toFixed(4);
+  add("6e a 12 px pass fills the nitro bar by exactly its precision share", r.nitro === want, JSON.stringify(r) + " want " + want);
   // Ghosting THROUGH a car while invulnerable is contact, not a shave.
   H.run(3);
   g.player.invuln = 5;
@@ -362,12 +124,12 @@ if (sections.includes("6")) {
   // Wrong-way cars are judged the same way as they flash past.
   H.run(3);
   {
-    const c0 = g.combo, w0 = H.audioCalls("sfxWhoosh").length;
+    const c0 = g.chain, w0 = H.audioCalls("sfxWhoosh").length;
     const c = { skin: SKIN, z: g.player.z + 40, x: g.player.x + EDGE + 3, laneIdx: 0, speed: -27, cruise: null, oncoming: true,
       passed: false, nearMissed: false, driftVx: 0, pendingDriftVx: 0, signalT: 0, sigPhase: 0, closingVx: 0 };
     g.traffic.list.push(c);
     let n = 0; while (!c.nearMissed && n++ < 200) H.tick();
-    add("6h a wrong-way shave is judged too (whoosh at 3 px)", g.combo === c0 + 1 && H.audioCalls("sfxWhoosh").length - w0 === 1 && g.player.lives === 3);
+    add("6h a wrong-way shave is judged too (whoosh at 3 px)", g.chain === c0 + 1 && H.audioCalls("sfxWhoosh").length - w0 === 1 && g.player.lives === 3);
   }
 }
 
@@ -538,15 +300,6 @@ if (sections.includes("a")) {
   p0 = H.PANNERS.length;
   shaveAt(EDGE + 9);
   add("a3 a quiet near miss (no whoosh) makes no panner at all", H.PANNERS.length === p0);
-  // Wrong-way horn in the far-right lane.
-  H.run(1); p0 = H.PANNERS.length;
-  const h0 = H.audioCalls("sfxHorn").length;
-  g.player.x = -22;
-  g.traffic.list.push({ skin: SKIN, z: g.player.z + 90, x: 44.8, laneIdx: 4, speed: -27, cruise: null, oncoming: true,
-    passed: false, nearMissed: false, driftVx: 0, pendingDriftVx: 0, signalT: 0, sigPhase: 0, closingVx: 0 });
-  let n = 0; while (H.audioCalls("sfxHorn").length === h0 && n++ < 120) H.tick();
-  const hornPan = H.audioCalls("sfxHorn").slice(-1)[0][1];
-  add("a4 the wrong-way horn sounds from its lane (right of you -> right)", hornPan > 0.7 && hornPan <= 0.8, `pan ${hornPan}`);
   // Fence scrape on the right.
   H.run(1); g.player.x = 0;
   const b0 = H.audioCalls("sfxBump").length;
@@ -565,7 +318,7 @@ if (sections.includes("a")) {
   add("a7 no StereoPannerNode (old browser): still whooshes, mono, no crash", !threw && H.PANNERS.length === p0, threw || "");
 }
 
-// ═══ b. TIMING TELLS — a chain about to lapse; invulnerability about to end ══
+// ═══ b. TIMING TELLS — invulnerability about to end ═════════════════════════
 if (sections.includes("b")) {
   const pl = await import("../src/entities/player.js");
   const { MAPS } = await import("../src/maps.js");
@@ -575,22 +328,6 @@ if (sections.includes("b")) {
   // (negative dt) for every later section. Bases are multiples of 420 ms so
   // both the 60 ms blink and the 70 ms strobe start on a known phase.
   const fwd = (span) => { const b = Math.ceil((H.CLOCK.t + 1) / 420) * 420; H.CLOCK.t = b + span; return b; };
-  const barColours = (timer) => {
-    const out = new Set();
-    const base = fwd(300);
-    for (const ms of [0, 70, 140, 210]) {
-      H.CLOCK.t = base + ms;
-      const r = rec(); hud.drawCombo(r.ctx, 3, timer, RACE.comboWindow);
-      for (const q of r.L) if (q.h === 1 && (q.y === 21 || q.y === 22) && q.w > 1) out.add(q.c);
-    }
-    return out;
-  };
-  let cs = barColours(2.0);
-  add("b1 a healthy chain: no red/white strobe on the bar", !cs.has(RED) && !cs.has(WHITE), [...cs].join(","));
-  cs = barColours(0.5);
-  add("b2 in its last 0.7 s the bar strobes red AND white", cs.has(RED) && cs.has(WHITE), [...cs].join(","));
-  cs = barColours(RACE.comboWarnSeconds + 0.01);
-  add("b3 ...and not a beat before", !cs.has(RED));
   // The blink.
   const p = pl.makePlayer(); p.z = 100;
   const hiddenOf8 = (inv) => {
@@ -669,57 +406,6 @@ if (sections.includes("c")) {
   add("c15 its personal-best ghost works (masked copy of the SUV)", SP.ghostSprite(E).length === 15 && SP.ghostSprite(E) !== E);
   GA.setSelectedId("rosso");
   for (const [k, v] of keep) { if (v == null) H.LS.delete(k); else H.LS.set(k, v); }
-}
-
-// ═══ d. AUDIT PASS — multiplier tier-ups, zone banner placement ═════════════
-if (sections.includes("d")) {
-  const PLATE = (list, w) => list.filter((r) => r.y === 11 && r.h === 11 && r.w === w);
-  fresh(8);
-  quietRoad();
-  const tierCalls = () => H.audioCalls("sfxComboTier").map((c) => c[1]);
-  const before = tierCalls().length;
-  const stampOnStep = [];
-  let plateGold = null, plateLater = null, setupOk = true;
-  for (let i = 1; i <= 7; i++) {
-    if (!nearMiss(12)) { setupOk = false; break; }
-    stampOnStep.push(g.tierStamp > 0);
-    if (i === 6) {                                   // the x3 tier-up: capture the next frame
-      REC.on = true; REC.list = []; H.tick(); REC.on = false;
-      plateGold = PLATE(REC.list, 39).map((r) => r.c);
-      H.run(0.3);
-      REC.on = true; REC.list = []; H.tick(); REC.on = false;
-      plateLater = PLATE(REC.list, 39).map((r) => r.c);
-    }
-  }
-  add("d0 (setup) seven controlled combo-tier near misses in one chain", setupOk && g.combo === 7, `combo ${g.combo}`);
-  const newTiers = tierCalls().slice(before);
-  add("d1 the chain rings the tier-up chime at x2 and x3 only (beats 3 and 6)",
-    JSON.stringify(newTiers) === "[2,3]", JSON.stringify(newTiers));
-  add("d2 ...and stamps the COMBO plate only on those two beats",
-    JSON.stringify(stampOnStep) === JSON.stringify([false, false, true, false, false, true, false]), JSON.stringify(stampOnStep));
-  add("d3 the stamped plate is gold, and dark again 0.3 s later",
-    plateGold && plateGold[0] === GOLD && plateLater && plateLater[0] === PALETTE[0],
-    JSON.stringify({ plateGold, plateLater }));
-
-  // The zone banner: up top when the strip is free, below the stack when not.
-  const label = "- " + g.biomeName + " -";
-  const bw = label.length * 4 - 1 + 10;
-  const bannerY = (setup) => {
-    Object.assign(g, { combo: 0, comboTimer: 0, tallyTimer: 0, sandwichCombo: 0, sandwichComboTimer: 0 }, setup);
-    g.biomeBannerTimer = 2;
-    REC.on = true; REC.list = []; H.tick(); REC.on = false;
-    const p = REC.list.filter((r) => r.h === 11 && r.w === bw && r.c === PALETTE[0]);
-    return p.length ? p[0].y : null;
-  };
-  const free = bannerY({});
-  const underCombo = bannerY({ combo: 3, comboTimer: 2 });
-  const underTally = bannerY({ tallyN: 6, tallyPts: 900, tallyTimer: 1 });
-  const underSandwich = bannerY({ sandwichCombo: 1, sandwichComboTimer: 1.2 });
-  add("d5 with the top strip free the zone banner keeps its old spot (y16)", free === 14, free);
-  add("d6 under a COMBO banner it drops below the whole stack (clear of y11-38)", underCombo === 40, underCombo);
-  add("d7 ...and the same under the CHAIN receipt or the SANDWICH line",
-    underTally === 40 && underSandwich === 40, JSON.stringify([underTally, underSandwich]));
-  g.biomeBannerTimer = 0;
 }
 
 // ═══ report ══════════════════════════════════════════════════════════════════

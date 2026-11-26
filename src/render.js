@@ -244,11 +244,16 @@ const FONT_3x5 = (() => {
   return G;
 })();
 
+// Every character text() was asked for that the font doesn't have (it prints as
+// "?"). The tests render every screen and assert this stays empty.
+export const MISSING_GLYPHS = new Set();
+
 export function text(ctx, str, x, y, paletteIdx = 0, scale = 1) {
   const upper = String(str).toUpperCase();
   let cx = x;
   for (let i = 0; i < upper.length; i++) {
-    const g = FONT_3x5[upper[i]] || FONT_3x5["?"];
+    let g = FONT_3x5[upper[i]];
+    if (!g) { MISSING_GLYPHS.add(upper[i]); g = FONT_3x5["?"]; }
     for (let r = 0; r < 5; r++) {
       for (let c = 0; c < 3; c++) {
         if (g[r][c]) {

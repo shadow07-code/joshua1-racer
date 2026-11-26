@@ -298,7 +298,7 @@ export function drawTitleScreen(ctx, info) {
     textRight(ctx, (race.length / 1000).toFixed(1) + " KM", chipX + chipW - 4, dY + 3, 13, 1);
     text(ctx, race.name, chipX + 4, dY + 10, 1, 1);
     const rule = race.id >= total ? (race.unlock === 1 ? "WIN IT" : "TOP " + race.unlock)
-               : race.unlock === 1 ? "WIN = NEXT" : "TOP " + race.unlock + " = NEXT";
+               : race.unlock === 1 ? "WIN TO ADVANCE" : "TOP " + race.unlock + " ADVANCE";
     textRight(ctx, rule, chipX + chipW - 4, dY + 10, 9, 1);
     // Career progress bar: how many of the races are open.
     const frac = Math.min(1, open / total);

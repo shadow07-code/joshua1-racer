@@ -96,26 +96,34 @@ function laneClear(r, lane, env, all, look) {
 }
 
 // One lane decision for an AI: hold, dodge, overtake, or lift behind a block.
+// It reads `look` metres ahead (40-80 m with skill: at a 50 m/s closing speed
+// that is 0.8-1.6 s of warning), and when its lane is blocked it weighs EVERY
+// lane it can actually get to — a lane two over is only reachable if the one in
+// between is passable right now (nothing alongside, nothing just ahead) — and
+// prefers the nearest of the clearest.
 function decide(r, env, all) {
   const cur = r.lane;
-  const look = 24 + 28 * r.skill;
+  const look = 40 + 40 * r.skill;
   // A misjudged moment: this think is skipped entirely (it reacts late).
-  if (Math.random() < (1 - r.skill) * 0.12) return;
-  const here = laneClear(r, cur, env, all, look + 30);
+  if (Math.random() < (1 - r.skill) * 0.10) return;
+  const clear = [];
+  for (let l = 0; l < LANES; l++) clear[l] = laneClear(r, l, env, all, look + 40);
+  const here = clear[cur];
   r.lift = 0;
-  if (here.d < look) {
-    let bestLane = cur, bestD = here.d;
-    for (const l of [cur - 1, cur + 1]) {
-      if (l < 0 || l >= LANES) continue;
-      const c = laneClear(r, l, env, all, look + 40);
-      // Prefer the lane that is clear further; ties go toward the middle.
-      if (c.d > bestD + 4 || (c.d === Infinity && bestD !== Infinity && Math.abs(l - 2) < Math.abs(bestLane - 2))) {
-        bestLane = l; bestD = c.d;
-      }
-    }
-    if (bestLane !== cur) r.lane = bestLane;
-    else if (here.d < 16 && here.blocker) r.lift = Math.max(0, here.blocker.speed - 1);   // boxed in: back off
+  if (here.d >= look) return;
+  let bestLane = cur, bestScore = here.d;
+  for (let l = 0; l < LANES; l++) {
+    if (l === cur) continue;
+    const dir = Math.sign(l - cur);
+    let ok = true;
+    for (let m = cur + dir; m !== l; m += dir) if (clear[m].d < 14) { ok = false; break; }
+    if (!ok || clear[l].d < 8) continue;
+    const d = Math.min(clear[l].d, look + 40);
+    const score = d - 6 * Math.abs(l - cur) - 0.5 * Math.abs(l - 2);
+    if (score > bestScore + 4) { bestLane = l; bestScore = score; }
   }
+  if (bestLane !== cur) r.lane = bestLane;
+  else if (here.blocker) r.lift = Math.max(0, here.blocker.speed - 1);   // boxed in: back off
 }
 
 // Advance every AI racer one step. env: { t, traffic, map, player, raceLen,
@@ -131,9 +139,11 @@ export function updateRacers(racers, dt, env) {
       r.think = 0.12 + (1 - r.skill) * 0.25 + Math.random() * 0.06;
       decide(r, env, all);
     }
+    // A shove (contact) plays out first; only then does it steer back to its line.
     const tx = laneX(r.lane, half);
     const steer = 70 * (0.85 + 0.3 * r.skill) * dt;
-    if (Math.abs(tx - r.x) <= steer) r.x = tx;
+    if (r.knock) { /* riding out the shove */ }
+    else if (Math.abs(tx - r.x) <= steer) r.x = tx;
     else r.x += Math.sign(tx - r.x) * steer;
     if (r.knock) {
       const step = r.knock * Math.min(1, dt * 12);
@@ -141,7 +151,6 @@ export function updateRacers(racers, dt, env) {
       if (Math.abs(r.knock) < 0.05) r.knock = 0;
     }
     r.x = Math.max(-(half - HALF_X), Math.min(half - HALF_X, r.x));
-    if (laneOf(r.x, half) !== r.lane && Math.abs(r.x - tx) > 12) r.lane = laneOf(r.x, half);
 
     // ── Slipstream: tucked in behind another racer ──
     r.draft = draftFor(r, all);
@@ -161,9 +170,12 @@ export function updateRacers(racers, dt, env) {
     // Catch-up, only while out of sight: ease off well ahead, push well behind.
     const band = gap > 60 ? 1 - 0.03 * clamp01((gap - 60) / 240)
                : gap < -40 ? 1 + 0.03 * clamp01((-gap - 40) / 240) : 1;
-    // Outside the traffic window there is no traffic to weave: a small penalty
-    // and the odd incident stand in for it.
-    const unseen = gap > 205 || gap < -45;
+    // Out of your sight (beyond the top of the screen or below the bottom) the
+    // race is simulated abstractly: traffic only exists in a window round YOUR
+    // car, so a rival far ahead would meet it spawning right in front of it. It
+    // still steers round whatever traffic there is, but it can't crash into it;
+    // a small penalty and the odd incident stand in for the weaving.
+    const unseen = gap > 110 || gap < -45;
     if (unseen && Math.random() < dt * 0.012 * (1.25 - r.skill)) r.speed *= 0.6;
     let top = PHYS.maxSpeed * r.pace * band * (unseen ? 0.985 : 1);
     top *= 1 + RACE.draftSpeedBonus * r.draft;
@@ -186,7 +198,7 @@ export function updateRacers(racers, dt, env) {
       const dx = Math.abs(c.x - r.x);
       if (dx < 16) { r.nmSeen.add(c); r.nitro = Math.min(1, r.nitro + RACE.aiNitroPerPass); }
     }
-    if (r.invuln <= 0) {
+    if (r.invuln <= 0 && !unseen) {
       const hit = checkTrafficHit(env.traffic, { x1: r.x - HALF_X, x2: r.x + HALF_X, z1: r.z - HALF_Z, z2: r.z + HALF_Z });
       if (hit) {
         r.speed *= 0.45;

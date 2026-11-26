@@ -14,6 +14,11 @@ export function initUI(callbacks) {
   cb = callbacks || {};
   el = {
     btnLeaderboard: document.getElementById("btn-leaderboard"),
+    btnRaces: document.getElementById("btn-races"),
+    racesPanel: document.getElementById("races"),
+    racesList: document.getElementById("races-list"),
+    racesBack: document.getElementById("races-back"),
+    goNext: document.getElementById("go-next"),
     btnName: document.getElementById("btn-name"),
     btnGarage: document.getElementById("btn-garage"),
     btnInstall: document.getElementById("btn-install"),
@@ -46,6 +51,20 @@ export function initUI(callbacks) {
     el.btnLeaderboard.addEventListener("click", (e) => {
       e.stopPropagation();
       cb.onOpenLeaderboard && cb.onOpenLeaderboard();
+    });
+  }
+
+  // Title RACES button + the panel's BACK.
+  if (el.btnRaces) {
+    el.btnRaces.addEventListener("click", (e) => {
+      e.stopPropagation();
+      cb.onOpenRaces && cb.onOpenRaces();
+    });
+  }
+  if (el.racesBack) {
+    el.racesBack.addEventListener("click", (e) => {
+      e.stopPropagation();
+      cb.onRacesBack && cb.onRacesBack();
     });
   }
 
@@ -92,6 +111,7 @@ export function initUI(callbacks) {
 
   // Game-over actions.
   if (el.goAgain) el.goAgain.addEventListener("click", (e) => { e.stopPropagation(); cb.onPlayAgain && cb.onPlayAgain(); });
+  if (el.goNext) el.goNext.addEventListener("click", (e) => { e.stopPropagation(); cb.onNextRace && cb.onNextRace(); });
   if (el.goShare) el.goShare.addEventListener("click", (e) => { e.stopPropagation(); cb.onShareScore && cb.onShareScore(); });
   if (el.goBoard) el.goBoard.addEventListener("click", (e) => { e.stopPropagation(); cb.onGameOverLeaderboard && cb.onGameOverLeaderboard(); });
   if (el.goExit) el.goExit.addEventListener("click", (e) => { e.stopPropagation(); cb.onExit && cb.onExit(); });
@@ -152,7 +172,7 @@ export function positionTitleUI() {
 export function syncTitleControls() {
   const node = consoleNode();
   if (!node) return;
-  const any = ["btn-install", "btn-leaderboard", "btn-garage", "btn-name", "sound-controls"]
+  const any = ["btn-install", "btn-leaderboard", "btn-races", "btn-garage", "btn-name", "sound-controls"]
     .some(id => document.getElementById(id)?.classList.contains("show"));
   node.classList.toggle("show", any);
   if (any) positionTitleUI();
@@ -160,6 +180,11 @@ export function syncTitleControls() {
 
 export function setLeaderboardButtonVisible(show) {
   toggle(el.btnLeaderboard, show);
+  syncTitleControls();
+}
+
+export function setRacesButtonVisible(show) {
+  toggle(el.btnRaces, show);
   syncTitleControls();
 }
 
@@ -247,6 +272,60 @@ export function showNameEntry(show) {
 }
 
 export function showGameOverActions(show) { toggle(el.goActions, show); }
+
+// The results bar's NEXT RACE button: only when the next race is open.
+export function setNextRaceVisible(show) { toggle(el.goNext, show); }
+
+export function showRacesPanel(show) { toggle(el.racesPanel, show); }
+
+// Build the career list. data = { races, career: { unlocked, selected, best } }.
+// Unlocked races are tappable (they line that race up on the title); locked
+// ones say what opens them.
+const PLACE = (p) => p + (p === 1 ? "ST" : p === 2 ? "ND" : p === 3 ? "RD" : "TH");
+function clock(t) {
+  const m = Math.floor(t / 60), s = t - m * 60;
+  return m + ":" + (s < 10 ? "0" : "") + s.toFixed(2);
+}
+export function renderRaces(data) {
+  if (!el.racesList) return;
+  const { races = [], career = { unlocked: 1, selected: 1, best: {} } } = data || {};
+  el.racesList.innerHTML = "";
+  for (const race of races) {
+    const open = race.id <= career.unlocked;
+    const picked = race.id === career.selected;
+    const row = document.createElement("div");
+    row.className = "garage-row" + (open ? "" : " locked") + (picked ? " equipped" : "");
+
+    const num = document.createElement("span");
+    num.className = "race-num";
+    num.textContent = open ? String(race.id) : "🔒";
+
+    const name = document.createElement("span");
+    name.className = "car-name";
+    name.textContent = race.name;
+
+    const state = document.createElement("span");
+    state.className = "car-state";
+    const best = career.best && career.best[race.id];
+    if (!open) {
+      const prev = races.find((r) => r.id === race.id - 1);
+      const need = prev ? prev.unlock : 3;
+      state.textContent = (need === 1 ? "WIN" : "TOP " + need) + " RACE " + (race.id - 1);
+    } else if (best) state.textContent = PLACE(best.place) + " " + clock(best.time);
+    else state.textContent = picked ? "NEXT UP" : "TAP TO RACE";
+
+    row.appendChild(num);
+    row.appendChild(name);
+    row.appendChild(state);
+    if (open) {
+      row.addEventListener("click", (e) => {
+        e.stopPropagation();
+        cb.onRacePick && cb.onRacePick(race.id);
+      });
+    }
+    el.racesList.appendChild(row);
+  }
+}
 
 export function showPauseMenu(show) { toggle(el.pausePanel, show); }
 

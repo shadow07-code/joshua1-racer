@@ -180,44 +180,36 @@ function sysWithCars() {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// E. NITROUS TIMER — drains, never blanks mid-boost, and never cries wolf
+// E. THE NITRO CELL — fills, strobes READY, drains while it burns, never red
 // ══════════════════════════════════════════════════════════════════════════════
 {
-  const base = { meter: 0, max: RACE.nitroNearMisses, cooldown: 0, cooldownMax: RACE.nitroCooldownPasses, armed: false };
-  const BLUE = [PALETTE[13], PALETTE[16]];
-  let widths = [];
-  for (const left of [7, 5, 3, 1.5, 0.6, 0.1]) {
-    reset();
-    hud.drawNitroMeter(ctx, { ...base, active: true, activeFrac: left / RACE.nitroDuration });
-    add(`timer visible with ${left}s left`, REC.length > 0, `${REC.length} draws`);
-    // The fill bar is the widest rect drawn in nitrous blue.
-    const hot = REC.filter(r => BLUE.includes(r.c));
-    widths.push(hot.length ? Math.max(...hot.map(r => r.w)) : 0);
-  }
-  add("the timer bar drains monotonically",
-    widths.every((w, i) => i === 0 || w <= widths[i - 1]) && widths[0] > widths[widths.length - 1], widths.join(" > "));
-  // It is only a speed boost: there is nothing to warn about, so no red, ever.
-  const cols = (left, clock) => {
-    CLOCK = clock; reset();
-    hud.drawNitroMeter(ctx, { ...base, active: true, activeFrac: left / RACE.nitroDuration });
-    return new Set(REC.map(r => r.c));
+  const base = { place: 3, total: 6, gap: 1.2, lead: false, pct: 0.4, time: 61.5, speed: PHYS.maxSpeed,
+    lives: 3, nitro: 0, boostFrac: 0, ready: false, draft: 0,
+    field: [{ p: 0.4, swatch: 6, isPlayer: true }, { p: 0.42, swatch: 16, isPlayer: false }] };
+  const cellY = H - 22 + 8;                                   // the nitro bar's row
+  const bar = (d) => {
+    reset(); hud.drawRaceHud(ctx, { ...base, ...d });
+    const fills = REC.filter(r => r.y === cellY && r.h === 4 && r.x === 130 && r.c !== PALETTE[23]);
+    return fills.length ? Math.max(...fills.map(r => r.w)) : 0;
   };
-  add("no red warning strobe anywhere in the boost",
-    [7, 3, 1.0, 0.2].every(l => [0, 60, 130].every(c => !cols(l, c).has(PALETTE[6]))), "");
-  add("the running bar is nitrous blue at both blink phases",
-    cols(3, 0).has(PALETTE[13]) && cols(3, 130).has(PALETTE[16]), "");
-  reset(); CLOCK = 0; hud.drawNitroMeter(ctx, { ...base, armed: true, active: false });
-  const armedA = new Set(REC.map(r => r.c));
-  reset(); CLOCK = 80; hud.drawNitroMeter(ctx, { ...base, armed: true, active: false });
-  const armedB = new Set(REC.map(r => r.c));
-  add("armed: the row strobes white / pale blue", armedA.has(PALETTE[1]) && armedB.has(PALETTE[13]), "");
+  const widths = [0, 0.25, 0.5, 0.9].map(n => bar({ nitro: n }));
+  add("the nitro bar fills with the bar's level", widths[0] === 0 && widths.every((w, i) => i === 0 || w > widths[i - 1]) && widths[3] < 26, widths.join(" < "));
+  const colsAt = (d, clock) => { CLOCK = clock; reset(); hud.drawRaceHud(ctx, { ...base, ...d }); return new Set(REC.filter(r => r.y === cellY && r.h === 4).map(r => r.c)); };
+  add("full: the bar strobes white / pale blue at both phases",
+    colsAt({ nitro: 1, ready: true }, 0).has(PALETTE[1]) && colsAt({ nitro: 1, ready: true }, 110).has(PALETTE[13]), "");
+  const drain = [1, 0.6, 0.2].map(f => bar({ boostFrac: f }));
+  add("burning: it drains with the boost", drain[0] > drain[1] && drain[1] > drain[2] && drain[2] > 0, drain.join(" > "));
+  let red = false;
+  for (const d of [{ nitro: 0.5 }, { nitro: 1, ready: true }, { boostFrac: 0.3 }]) for (const c of [0, 90, 110]) if (colsAt(d, c).has(PALETTE[6])) red = true;
+  add("no red anywhere in the nitro cell", !red);
   CLOCK = 0;
-
-  // The idle behaviour must be untouched: a clean screen by default.
-  reset(); hud.drawNitroMeter(ctx, { ...base, active: false });
-  add("meter still hides when idle", REC.length === 0, `${REC.length} draws`);
-  reset(); hud.drawNitroMeter(ctx, { ...base, meter: 4, active: false });
-  add("meter still shows while building", REC.length > 0, `${REC.length} draws`);
+  // The race strip: place, % complete, everyone on the progress bar.
+  reset(); hud.drawRaceHud(ctx, base);
+  const stripDots = REC.filter(r => r.y === hud.PROGRESS.y && r.h === 4 && r.w === 2);
+  add("the progress bar shows every racer (rival in its colour, you in white)",
+    stripDots.some(r => r.c === PALETTE[16]) && stripDots.some(r => r.c === PALETTE[1]), JSON.stringify(stripDots.slice(0, 3)));
+  add("the progress bar stays clear of the pause and sound buttons",
+    REC.filter(r => r.y >= 9 && r.y <= 15 && r.h <= 6).every(r => r.x >= hud.PROGRESS.x0 - 2 && r.x + r.w <= hud.PROGRESS.x1 + 2));
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -306,6 +298,51 @@ function sysWithCars() {
   add("a cruising car shows orange, not brake red, at night", nightRed2 === nightRed - 2,
     `${nightRed2} vs ${nightRed - 2}`);
   target.speed = was;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// H. EVERY SCREEN SPEAKS THE PIXEL FONT — nothing falls back to "?"
+// ══════════════════════════════════════════════════════════════════════════════
+// A character the 3x5 font lacks prints as "?", which reads as a bug (the race
+// card once said "TOP 3 ? NEXT"). Render every screen in its variants and
+// assert nothing fell back.
+{
+  const render = await imp("src/render.js");
+  const { RACES } = await imp("src/career.js");
+  const { BIOMES } = road;
+  // The title screen clips its logo shine — calls the recorder doesn't have.
+  const loose = new Proxy({}, { get: (o, k) => (k in o ? o[k] : () => loose), set: (o, k, v) => { o[k] = v; return true; } });
+  render.MISSING_GLYPHS.clear();
+  const best = {};
+  RACES.forEach((r, i) => { best[r.id] = { place: 1 + (i % 6), time: 180 + i * 7.31 }; });
+  for (const career of [{ unlocked: 1, selected: 1, best: {} }, { unlocked: RACES.length, selected: RACES.length, best }])
+    for (const race of RACES) for (const clock of [0, 1000]) {
+      CLOCK = clock;
+      hud.drawTitleScreen(loose, { name: "PLAYER1", career, race, races: RACES.length });
+    }
+  const hudBase = { place: 1, total: 6, gap: 0, lead: true, pct: 0, time: 0, speed: 0, lives: 3, nitro: 0, boostFrac: 0,
+    ready: false, draft: 0, field: [{ p: 0, swatch: 6, isPlayer: true }] };
+  for (const d of [{}, { lead: false, place: 6, gap: 75.3, pct: 0.999, time: 599.99, speed: PHYS.maxSpeed * 1.2, lives: 1 },
+    { nitro: 1, ready: true }, { boostFrac: 0.5 }, { draft: 0.8, nitro: 0.4 }, { lives: 0, pct: 1 }])
+    for (const clock of [0, 110]) { CLOCK = clock; hud.drawRaceHud(loose, { ...hudBase, ...d }); }
+  const rows = [{ name: "PLAYER1", time: 185.2, isPlayer: true, swatch: 6 }, { name: "JADE", time: 186.4, isPlayer: false, swatch: 11 },
+    { name: "PHANTOM", time: Infinity, isPlayer: false, swatch: 4 }];
+  const resBase = { raceId: 1, raceName: RACES[0].name, rows, place: 1, time: 185.2, newBest: true, unlockedNext: 2, nextId: 2,
+    need: 3, lastRace: false };
+  const last = RACES[RACES.length - 1];
+  const variants = [{}, { place: 4, newBest: false, unlockedNext: null, nextId: null }, { place: null, unlockedNext: null, nextId: null },
+    { raceId: last.id, raceName: last.name, lastRace: true, unlockedNext: null, nextId: null },
+    { raceId: last.id, raceName: last.name, place: 3, lastRace: true, unlockedNext: null, nextId: null, need: 1 }];
+  for (const r of RACES) variants.push({ raceId: r.id, raceName: r.name, place: 5, unlockedNext: null, nextId: null, need: r.unlock,
+    lastRace: r.id === last.id });
+  for (const v of variants) for (const clock of [0, 300]) { CLOCK = clock; hud.drawRaceResults(loose, { ...resBase, ...v }); }
+  for (let p = 1; p <= 6; p++) hud.drawShieldMsg(loose, p === 1 ? "YOU WIN!" : hud.placeWord(p) + " PLACE", p <= 3);
+  for (const b of BIOMES) hud.drawBiomeBanner(loose, b.name, 1, true);
+  for (const l of ["3", "2", "1", "GO!"]) hud.drawCountdown(loose, l);
+  hud.drawPaused(loose);
+  CLOCK = 0;
+  add("every screen prints only characters the pixel font has (no '?' fallbacks)",
+    render.MISSING_GLYPHS.size === 0, "missing: " + [...render.MISSING_GLYPHS].map(c => JSON.stringify(c)).join(" "));
 }
 
 // ══════════════════════════════════════════════════════════════════════════════

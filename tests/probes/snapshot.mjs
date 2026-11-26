@@ -163,10 +163,31 @@ function raceTo(t, seedN) {
   HN.CLOCK.t = (Math.floor(HN.CLOCK.t / 120) + 1) * 120 + 61 - 1000 / 60;
 }
 const SCENES = { day8: [8, 7], day30: [30, 11], night: [54, 5], tunnel: [72, 3], coast: [140, 9], bridge: [165, 4] };
+// The grid mid-countdown, and the results screen after a finish.
+function special(s) {
+  if (s === "grid") {
+    HN.seed(5);
+    if (g.state !== STATES.TITLE) g.state = STATES.TITLE;
+    HN.tick(); HN.key("Enter"); HN.key("Enter", "keyup");
+    for (let i = 0; i < 100 && g.state !== STATES.COUNTDOWN; i++) HN.tick();
+    for (let i = 0; i < 80; i++) HN.tick();
+    return true;
+  }
+  if (s === "results") {
+    raceTo(20, 6);
+    g.player.z = g.race.length - 400;
+    g.racers.forEach((r, i) => { r.z = g.player.z + (i < 2 ? 40 + i * 30 : -60 - i * 25); });
+    for (let i = 0; i < 60 * 12 && g.state !== STATES.GAME_OVER; i++) { g.player.invuln = 99; HN.tick(); }
+    HN.tick();
+    return true;
+  }
+  return false;
+}
 const frames = [];
 for (const s of wanted) {
-  if (!SCENES[s]) { console.log("unknown scene " + s + " (have: " + Object.keys(SCENES).join(", ") + ")"); continue; }
-  raceTo(...SCENES[s]);
+  if (special(s)) { /* set up above */ }
+  else if (!SCENES[s]) { console.log("unknown scene " + s + " (have: grid, results, " + Object.keys(SCENES).join(", ") + ")"); continue; }
+  else raceTo(...SCENES[s]);
   const buf = frame();
   writePNG(path.join(OUT, s + ".png"), buf, W, H, 4);
   fs.writeFileSync(path.join(OUT, s + ".raw"), Buffer.from(buf.buffer));

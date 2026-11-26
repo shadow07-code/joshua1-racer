@@ -13,14 +13,15 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SUITES = [
-  "verify_fun.mjs",       // fun, mechanics and feel passes, timing tells, ELEVATE
+  "verify_race.mjs",      // the race: grid, launch, nitro, contact, lives/DNF, finish, career
+  "verify_fun.mjs",       // feel that carried over: impacts, shaves, contact, input, stereo, ELEVATE
   "verify_feel.mjs",      // feel + graphics pass, asserted against recorded draws
   "verify_look.mjs",      // look pass: cast shadows, wheel paths, haze, exhaust
   "verify_daynight.mjs",  // day/night timing, darkness and headlights
   "verify5.mjs",          // leaderboard API ghost path + rival sprite
   "verify_nogates.mjs",   // risk gates gone, every traffic row still solvable
   "verify_lanes.mjs",     // traffic lane changes: one lane, eased, mirror check
-  "soak.mjs",             // 10 simulated minutes: no leaks, NaN or escapes
+  "soak.mjs",             // 10 simulated minutes of racing: no leaks, NaN or escapes
   "swcheck.mjs",          // sw.js precaches everything main.js imports (offline)
 ];
 

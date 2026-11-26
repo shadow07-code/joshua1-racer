@@ -322,7 +322,7 @@
     /* Utility pills + sound cycles share one look and sit three-across. Letter
        spacing and padding are tuned so the longest label ("ENG SOFT") still fits
        a third of a 375px phone without wrapping or ellipsis. */
-    #btn-leaderboard, #btn-name, #btn-garage, .snd-cycle {
+    #btn-leaderboard, #btn-races, #btn-name, #btn-garage, .snd-cycle {
       display: none;
       align-items: center;
       justify-content: center;
@@ -342,8 +342,8 @@
       -webkit-tap-highlight-color: transparent;
     }
     .snd-cycle { display: inline-flex; }
-    #btn-leaderboard.show, #btn-name.show, #btn-garage.show { display: inline-flex; }
-    #btn-leaderboard:active, #btn-name:active, #btn-garage:active, .snd-cycle:active {
+    #btn-leaderboard.show, #btn-races.show, #btn-name.show, #btn-garage.show { display: inline-flex; }
+    #btn-leaderboard:active, #btn-races:active, #btn-name:active, #btn-garage:active, .snd-cycle:active {
       background: rgba(139, 172, 15, 0.9); color: #0f380f;
       transform: translateY(2px);
       box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
@@ -354,10 +354,22 @@
     /* Chunky arcade-cabinet shadow under every raised control — a single,
        static treatment that makes the whole UI read as physical buttons.
        (#btn-install sets its own, chunkier shadow above.) */
-    #btn-leaderboard, #btn-name, #btn-garage, .snd-cycle, .snd-row,
+    #btn-leaderboard, #btn-races, #btn-name, #btn-garage, .snd-cycle, .snd-row,
     #gameover-actions .btn-go, #gameover-actions .btn-ghost {
       box-shadow: 0 3px 0 rgba(0, 0, 0, 0.5);
     }
+    /* Races panel — the career ladder (reuses the garage row look). */
+    .race-num {
+      flex: none;
+      width: 22px;
+      text-align: center;
+      font-size: 13px;
+      font-weight: bold;
+      color: var(--dmg-lightest);
+    }
+    .garage-row.locked { opacity: 0.45; cursor: default; }
+    #go-next { display: none; }
+    #go-next.show { display: block; }
 
     /* ── Garage panel — the car collection ───────────────────────────────── */
     .garage-list {
@@ -683,7 +695,7 @@
   <div id="title-controls">
     <button id="btn-install" aria-label="Install game for offline play">📲 INSTALL APP</button>
     <div class="tc-row">
-      <button id="btn-leaderboard" aria-label="View the leaderboard">🏆 BOARD</button>
+      <button id="btn-races" aria-label="Choose a race">🏆 RACES</button>
       <button id="btn-garage" aria-label="Open the garage">🏁 GARAGE</button>
       <button id="btn-name" aria-label="Change your player name">✎ NAME</button>
     </div>
@@ -756,12 +768,22 @@
   </div>
 
 
-  <!-- Game-over action bar -->
+  <!-- Races — the career ladder (tap an unlocked race to line it up) -->
+  <div id="races" class="panel" role="dialog" aria-label="Races">
+    <div class="panel-box">
+      <div class="panel-title">🏆 CAREER</div>
+      <div id="races-list" class="garage-list"></div>
+      <div class="panel-row">
+        <button id="races-back" class="btn-go">BACK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Race results action bar -->
   <div id="gameover-actions">
-    <button id="go-again" class="btn-go">PLAY AGAIN</button>
-    <button id="go-share" class="btn-ghost">📷 SHARE SCORE</button>
-    <button id="go-board" class="btn-ghost">LEADERBOARD</button>
-    <button id="go-exit" class="btn-ghost">EXIT</button>
+    <button id="go-next" class="btn-go">NEXT RACE ▶</button>
+    <button id="go-again" class="btn-go">RETRY</button>
+    <button id="go-exit" class="btn-ghost">MENU</button>
   </div>
 
   <!-- Pause menu -->
