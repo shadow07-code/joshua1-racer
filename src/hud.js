@@ -1,15 +1,13 @@
-// HUD — top score strip + bottom icon panel.
-// Endless survival: shows TIME elapsed + LIVES instead of LAP + POS.
-import { W, H, PHYS, RACE, PLAYER_Y, GRADES } from "./config.js";
+// HUD — the race strip (place, gap, % complete, the field's progress bar), the
+// bottom panel (speed, race clock, lives, nitro), the title screen and results.
+import { W, H, PHYS, RACE, PLAYER_Y } from "./config.js";
 import {
   rect, text, textRight, textCentered, drawSprite, drawSpriteScaled,
   disc, ditherRect, groundShadow, textOutlined, textOutlinedCentered,
 } from "./render.js";
 import {
-  SPR_PLAYER, SPR_AI_BLUE, SPR_AI_GREEN, SPR_AI_ORANGE, SPR_PALM, SPR_TREE,
-  SPR_SEDAN_BLUE, SPR_SEDAN_RED, SPR_BUS_YELLOW,
   SPR_DRIVER_STAND, SPR_DRIVER_THUMB,
-  ICN_SPEED, ICN_FLAG, ICN_TROPHY, ICN_PASS,
+  ICN_SPEED, ICN_FLAG, ICN_TROPHY,
 } from "./sprites.js";
 import { selectedSprite } from "./garage.js";
 
@@ -23,81 +21,10 @@ const ICN_HEART = [
   [-1,-1,-1,  6,-1,-1, -1],
 ];
 
-function mmss(seconds) {
-  const s = Math.max(0, Math.floor(seconds));
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r;
-}
-
 function pad(num, len) {
   let s = String(Math.floor(num));
   while (s.length < len) s = "0" + s;
   return s;
-}
-
-export function drawHud(ctx, {
-  score, speed, passed, mapKind, time, lives, densityMul, newBest, scoreFlash,
-}) {
-  // Top thin score strip
-  rect(ctx, 0, 0, W, 9, 0);
-  rect(ctx, 0, 8, W, 1, 4);
-  // The moment the live score passes your personal best it strobes white/gold,
-  // and a small emerald BEST tag then rides beside it for the rest of the run:
-  // every point from here on is a new record, which is worth knowing mid-run.
-  const strobe = scoreFlash > 0 && Math.floor(performance.now() / 100) % 2 === 0;
-  text(ctx, "SCORE " + pad(score, 6), 4, 2, strobe ? 1 : 5);
-  if (newBest) text(ctx, "BEST", 56, 2, strobe ? 1 : 17);
-  // Density indicator on the right, shown once traffic is intensified.
-  if (densityMul && densityMul > 1.001) {
-    const pct = Math.round((densityMul - 1) * 100);
-    textRight(ctx, "+" + pct + "%", W - 4, 2, 9);
-  }
-
-  // Bottom panel
-  const panelTop = H - 22;
-  rect(ctx, 0, panelTop, W, 22, 4);
-  rect(ctx, 0, panelTop, W, 1, 1);
-  rect(ctx, 0, panelTop + 1, W, 1, 2);
-  rect(ctx, 0, H - 1, W, 1, 0);
-  // Subtle bevelled separators between the four cells (dark line + light edge).
-  for (const sx of [48, 88, 126]) {
-    rect(ctx, sx, panelTop + 4, 1, 15, 0);
-    rect(ctx, sx + 1, panelTop + 4, 1, 15, 3);
-  }
-
-  // Cell 1 — speedometer (peaks at PHYS.topSpeedKmh, currently 200). The readout
-  // turns gold at the very top end — a quiet "you're flat out" reward.
-  drawSprite(ctx, ICN_SPEED, 3, panelTop + 7);
-  const topKmh = PHYS.topSpeedKmh || 200;
-  const kmh = Math.round(speed / PHYS.maxSpeed * topKmh);
-  text(ctx, pad(kmh, 3), 13, panelTop + 9, kmh >= topKmh - 5 ? 5 : 1);
-  text(ctx, "KMH", 13, panelTop + 15, 5);
-
-  // Cell 2 — time elapsed
-  drawSprite(ctx, ICN_FLAG, 52, panelTop + 7);
-  text(ctx, mmss(time || 0), 62, panelTop + 9, 1);
-  text(ctx, "TIME", 62, panelTop + 15, 5);
-
-  // Cell 3 — lives (hearts). On the FINAL life the lone heart blinks in time
-  // with the danger pulse — the HUD itself says "this is it".
-  const livesCount = Math.max(0, lives || 0);
-  const lastBeat = livesCount === 1 && Math.floor(performance.now() / 260) % 2 === 0;
-  for (let i = 0; i < 3; i++) {
-    const x = 92 + i * 8;
-    if (i < livesCount && !(i === 0 && lastBeat)) {
-      drawSprite(ctx, ICN_HEART, x, panelTop + 8);
-    } else {
-      // empty heart slot — drawn dim/dark
-      rect(ctx, x + 1, panelTop + 9, 5, 4, 0);
-    }
-  }
-  text(ctx, "LIVES", 92, panelTop + 15, 5);
-
-  // Cell 4 — cars passed
-  drawSprite(ctx, ICN_PASS, 130, panelTop + 8);
-  text(ctx, pad(passed, 3), 140, panelTop + 9, 1);
-  text(ctx, "PASS", 138, panelTop + 15, 5);
 }
 
 // ─── Title screen — layered synthwave sunset + receding road hero shot ─────────
@@ -300,7 +227,10 @@ function drawTitleDriver(ctx, t, carCx, carBaseY) {
   }
 }
 
-export function drawTitleScreen(ctx, allTimeBest, world, playerName, daily, rivalName) {
+// info: { name, career: getCareer(), race: the selected career race,
+//         races: total races in the career }
+export function drawTitleScreen(ctx, info) {
+  const { name, career, race, races } = info || {};
   const t = performance.now();
 
   // ── Scene ──
@@ -339,53 +269,42 @@ export function drawTitleScreen(ctx, allTimeBest, world, playerName, daily, riva
     ctx.restore();
   }
 
-  // ── Best-score chip — YOU vs WORLD, so there is always a target on screen ──
+  // ── Career chip — who you are, how far up the ladder, and the race on offer ──
   const chipW = 132, chipX = ((W - chipW) / 2) | 0, rowH = 10;
   rect(ctx, chipX, T_CHIP_Y, chipW, T_CHIP_H, 0);            // dark plate
   rect(ctx, chipX, T_CHIP_Y, chipW, 1, 5);                   // gold top edge
   rect(ctx, chipX, T_CHIP_Y + rowH, chipW, 1, 4);            // mid divider
   rect(ctx, chipX, T_CHIP_Y + T_CHIP_H - 1, chipW, 1, 9);    // orange base
-  // Row 1 — YOUR handle + personal best.
+  // Row 1 — YOUR handle + career progress.
   drawSprite(ctx, ICN_TROPHY, chipX + 3, T_CHIP_Y + 2);
-  text(ctx, (playerName || "PLAYER1").slice(0, 10), chipX + 13, T_CHIP_Y + 3, 5, 1);
-  textRight(ctx, pad(allTimeBest, 6), chipX + chipW - 4, T_CHIP_Y + 3, 1, 1);
-  // Row 2 — WORLD #1 (name + score, from the cached leaderboard).
+  text(ctx, (name || "PLAYER1").slice(0, 10), chipX + 13, T_CHIP_Y + 3, 5, 1);
+  const total = races || 8, open = career ? career.unlocked : 1;
+  textRight(ctx, "CAREER " + open + "/" + total, chipX + chipW - 4, T_CHIP_Y + 3, 1, 1);
+  // Row 2 — your best finish in the race on offer.
   const wy = T_CHIP_Y + rowH + 2;
-  disc(ctx, chipX + 6, wy + 3, 3, 16);                       // blue globe
-  rect(ctx, chipX + 3, wy + 3, 7, 1, 17);                    // green equator
-  rect(ctx, chipX + 6, wy, 1, 7, 17);                        // green meridian
-  text(ctx, "WORLD", chipX + 13, wy + 1, 5, 1);
-  if (world && world.score > 0) {
-    text(ctx, (world.name || "???").slice(0, 7), chipX + 37, wy + 1, 13, 1);
-    textRight(ctx, pad(world.score, 6), chipX + chipW - 4, wy + 1, 5, 1);
-  } else {
-    textRight(ctx, "------", chipX + chipW - 4, wy + 1, 4, 1);
-  }
-  // GHOST tag — the champion's recorded line is loaded and will be racing you
-  // this run. Gold, matching the phantom you'll actually see on the road, so the
-  // gold car has a name attached to it rather than appearing unexplained. Sits
-  // in the dead space between a 7-char name (ends chipX+65) and the right-
-  // aligned 6-digit score (starts chipX+104). Hidden when the champion is YOU.
-  if (rivalName) text(ctx, "GHOST", chipX + 70, wy + 1, 5, 1);
+  drawSprite(ctx, ICN_FLAG, chipX + 3, wy);
+  text(ctx, "BEST", chipX + 13, wy + 1, 5, 1);
+  const best = career && race ? career.best[race.id] : null;
+  if (best) textRight(ctx, placeWord(best.place) + "  " + raceClock(best.time), chipX + chipW - 4, wy + 1, best.place <= 3 ? 17 : 1, 1);
+  else textRight(ctx, "NOT RACED", chipX + chipW - 4, wy + 1, 4, 1);
 
-  // ── DAILY CHALLENGE strip — welded to the underside of the chip so the two
-  // read as one info stack. Header + goal + progress bar. ──
-  if (daily) {
+  // ── The race on offer — welded to the underside of the chip ──
+  if (race) {
     const dY = T_DAILY_Y, dH = T_DAILY_H;
     rect(ctx, chipX, dY, chipW, dH, 0);
-    rect(ctx, chipX, dY, chipW, 1, daily.done ? 17 : 5);
+    rect(ctx, chipX, dY, chipW, 1, 5);
     rect(ctx, chipX, dY + dH - 1, chipW, 1, 4);
-    text(ctx, "DAILY", chipX + 4, dY + 3, daily.done ? 17 : 5, 1);
-    if (daily.streak > 0) textRight(ctx, "STREAK " + daily.streak, chipX + chipW - 4, dY + 3, 9, 1);
-    if (daily.done) {
-      text(ctx, "COMPLETE", chipX + 4, dY + 10, 17, 1);
-    } else {
-      text(ctx, daily.label.slice(0, 28), chipX + 4, dY + 10, 1, 1);
-    }
-    const frac = daily.target > 0 ? Math.min(1, daily.prog / daily.target) : 1;
+    text(ctx, "RACE " + race.id, chipX + 4, dY + 3, 5, 1);
+    textRight(ctx, (race.length / 1000).toFixed(1) + " KM", chipX + chipW - 4, dY + 3, 13, 1);
+    text(ctx, race.name, chipX + 4, dY + 10, 1, 1);
+    const rule = race.id >= total ? (race.unlock === 1 ? "WIN IT" : "TOP " + race.unlock)
+               : race.unlock === 1 ? "WIN = NEXT" : "TOP " + race.unlock + " = NEXT";
+    textRight(ctx, rule, chipX + chipW - 4, dY + 10, 9, 1);
+    // Career progress bar: how many of the races are open.
+    const frac = Math.min(1, open / total);
     const barW = chipW - 8;
     rect(ctx, chipX + 4, dY + dH - 4, barW, 2, 4);
-    rect(ctx, chipX + 4, dY + dH - 4, Math.max(1, (barW * frac) | 0), 2, daily.done ? 17 : 5);
+    rect(ctx, chipX + 4, dY + dH - 4, Math.max(1, (barW * frac) | 0), 2, 5);
   }
 
   // ── "TAP TO START" — the primary action, pinned above the control hints ──
@@ -397,77 +316,7 @@ export function drawTitleScreen(ctx, allTimeBest, world, playerName, daily, riva
 
   // ── Control hints — two tight lines (was three; the screen needed the room) ──
   textCentered(ctx, "TAP SIDES OR ARROWS TO STEER", T_HINT1_Y, 1, 1);
-  textCentered(ctx, "AUTO GAS - NO BRAKE - 3 LIVES", T_HINT2_Y, 5, 1);
-}
-
-export function drawMapSelect(ctx, selected) {
-  rect(ctx, 0, 0, W, H, 12);
-  text(ctx, "SELECT MAP", 38, 10, 1, 1);
-  drawMapCard(ctx, 8,  28, 70, 160, "CITY",   "WIDE",  "HIGHWAY",   selected === 0, "city");
-  drawMapCard(ctx, 82, 28, 70, 160, "JUNGLE", "DIRT",  "TRACK",     selected === 1, "jungle");
-  text(ctx, "ARROWS - SELECT", 22, H - 22, 1);
-  text(ctx, "ENTER/TAP - GO",  26, H - 12, 5);
-}
-
-function drawMapCard(ctx, x, y, w, h, title, sub1, sub2, selected, kind) {
-  rect(ctx, x, y, w, h, selected ? 5 : 4);
-  rect(ctx, x + 2, y + 2, w - 4, h - 4, 12);
-  rect(ctx, x + 2, y + 2, w - 4, 14, selected ? 6 : 11);
-  text(ctx, title, x + (w - title.length * 4 + 1) / 2, y + 6, 1, 1);
-  const sy = y + 20;
-  const sh = h - 50;
-  if (kind === "city") {
-    rect(ctx, x + 4, sy, w - 8, sh, 10);
-    const rx = x + (w - 28) / 2;
-    rect(ctx, rx, sy, 28, sh, 3);
-    rect(ctx, rx, sy, 1, sh, 1);
-    rect(ctx, rx + 27, sy, 1, sh, 1);
-    for (let i = 0; i < Math.floor(sh / 14); i++) rect(ctx, rx + 13, sy + 4 + i * 14, 2, 6, 5);
-    drawSprite(ctx, SPR_TREE, x + 6, sy + 4);
-    drawSprite(ctx, SPR_TREE, x + w - 20, sy + sh - 18);
-    drawSprite(ctx, SPR_PLAYER, rx + 7, sy + sh - 24);
-    drawSprite(ctx, SPR_SEDAN_BLUE, rx + 7, sy + 10);
-  } else {
-    rect(ctx, x + 4, sy, w - 8, sh, 11);
-    const rx = x + (w - 30) / 2;
-    rect(ctx, rx, sy, 30, sh, 18);
-    rect(ctx, rx, sy, 1, sh, 1);
-    rect(ctx, rx + 29, sy, 1, sh, 1);
-    for (let i = 0; i < Math.floor(sh / 14); i++) rect(ctx, rx + 14, sy + 4 + i * 14, 2, 6, 5);
-    drawSprite(ctx, SPR_PALM, x + 4, sy + 2);
-    drawSprite(ctx, SPR_PALM, x + w - 18, sy + sh - 22);
-    drawSprite(ctx, SPR_PLAYER, rx + 8, sy + sh - 24);
-    drawSprite(ctx, SPR_AI_GREEN, rx + 8, sy + 10);
-  }
-  rect(ctx, x + 2, y + h - 28, w - 4, 26, selected ? 6 : 11);
-  text(ctx, sub1, x + (w - sub1.length * 4 + 1) / 2, y + h - 22, 1, 1);
-  text(ctx, sub2, x + (w - sub2.length * 4 + 1) / 2, y + h - 12, 5, 1);
-  if (selected) {
-    rect(ctx, x + w / 2 - 2, y + h + 2, 4, 1, 5);
-    rect(ctx, x + w / 2 - 1, y + h + 3, 2, 1, 5);
-  }
-}
-
-export function drawDifficultySelect(ctx, selected) {
-  rect(ctx, 0, 0, W, H, 12);
-  text(ctx, "DIFFICULTY", 38, 14, 1, 1);
-  drawDiffCard(ctx, 8,  40, 70, 120, "MEDIUM", "FAIR",   selected === 0, false);
-  drawDiffCard(ctx, 82, 40, 70, 120, "HARD",   "BRUTAL", selected === 1, true);
-  text(ctx, "ARROWS - SELECT", 22, H - 22, 1);
-  text(ctx, "ENTER/TAP - GO",  26, H - 12, 5);
-}
-
-function drawDiffCard(ctx, x, y, w, h, title, sub, selected, isHard) {
-  rect(ctx, x, y, w, h, selected ? 5 : 4);
-  rect(ctx, x + 2, y + 2, w - 4, h - 4, isHard ? 7 : 10);
-  rect(ctx, x + 2, y + 2, w - 4, 14, selected ? 6 : (isHard ? 0 : 11));
-  text(ctx, title, x + (w - title.length * 4 + 1) / 2, y + 6, 1, 1);
-  drawSprite(ctx, isHard ? SPR_AI_BLUE : SPR_PLAYER, x + (w - 14) / 2, y + 36);
-  text(ctx, sub, x + (w - sub.length * 4 + 1) / 2, y + h - 18, 1, 1);
-  if (selected) {
-    rect(ctx, x + w / 2 - 2, y + h + 2, 4, 1, 5);
-    rect(ctx, x + w / 2 - 1, y + h + 3, 2, 1, 5);
-  }
+  textCentered(ctx, "NEAR MISSES + DRAFTING FILL NITRO", T_HINT2_Y, 5, 1);
 }
 
 export function drawCountdown(ctx, label) {
@@ -599,116 +448,6 @@ export function drawTutorialOverlay(ctx, tut) {
   textOutlinedCentered(ctx, prompt, 30, (phase === "done" && !blink) ? 1 : 5, 0, 1);
 }
 
-// COMBO banner — appears at the top once the multiplier is ≥2, pulses
-// hotter as it climbs, with a draining timer bar. Pure "juice" for close dodges.
-// `stamp`: the multiplier just stepped up a tier — the plate flashes gold for a
-// beat (dark text on it), the same stamp the CHAIN receipt opens with.
-export function drawCombo(ctx, combo, comboTimer, comboWindow, stamp = false) {
-  if (!combo || combo < 2) return;
-  const t = performance.now();
-  const y = 13;
-  const hot = combo >= 5;
-  const blink = Math.floor(t / 110) % 2 === 0;
-  const idx = hot ? (blink ? 5 : 9) : 5;            // yellow, flickering orange when hot
-  const label = "COMBO x" + combo;
-  const w = label.length * 4 - 1;
-  const x = ((W - w) / 2) | 0;
-  rect(ctx, x - 4, y - 2, w + 8, 11, stamp ? 5 : 0);   // dark plate (gold on a tier-up)
-  rect(ctx, x - 4, y - 2, w + 8, 1, hot ? 9 : 5);   // top accent
-  rect(ctx, x - 4, y + 8, w + 8, 1, hot ? 9 : 5);   // bottom accent
-  textCentered(ctx, label, y + 1, stamp ? 0 : idx); // (scale defaults to 1 — was 0 = invisible!)
-  const frac = Math.max(0, Math.min(1, comboTimer / (comboWindow || 1)));
-  // About to lapse: the timer bar and the bottom accent strobe red/white — one
-  // more shave keeps the chain alive.
-  const lapsing = comboTimer > 0 && comboTimer <= (RACE.comboWarnSeconds || 0.7);
-  const strobe = Math.floor(t / 70) % 2 === 0 ? 6 : 1;
-  if (lapsing) rect(ctx, x - 4, y + 8, w + 8, 1, strobe);
-  rect(ctx, x - 4, y + 9, w + 8, 1, 4);
-  rect(ctx, x - 4, y + 9, ((w + 8) * frac) | 0, 1, lapsing ? strobe : (hot ? 9 : 17));
-}
-
-// CHAIN BANKED — when a near-miss chain lapses, its receipt: how long it ran and
-// what it earned, in the COMBO banner's own spot (the banner has just gone, so
-// this adds nothing new to the screen). The points were already scored live;
-// this only makes them LEGIBLE, so a chain ends with a payoff instead of simply
-// vanishing — and the player learns what a long chain is worth. Stamps in gold
-// for its first beat, then settles; blinks out over its last 0.4 s.
-export function drawChainTally(ctx, n, pts, timer, total) {
-  if (!(timer > 0) || !(n > 0)) return;
-  if (timer < 0.4 && Math.floor(performance.now() / 90) % 2 === 0) return;
-  const stamp = total - timer < 0.12;               // the first beat
-  const y = 13;
-  const a = "CHAIN X" + n + "  ";
-  const b = "+" + Math.max(0, Math.floor(pts));
-  const wa = a.length * 4, wb = b.length * 4 - 1;
-  const w = wa + wb;
-  const x = ((W - w) / 2) | 0;
-  rect(ctx, x - 4, y - 2, w + 8, 11, stamp ? 5 : 0);          // plate
-  rect(ctx, x - 4, y - 2, w + 8, 1, stamp ? 1 : 17);          // emerald trim = banked
-  rect(ctx, x - 4, y + 8, w + 8, 1, stamp ? 1 : 17);
-  text(ctx, a, x, y + 1, stamp ? 0 : 5);
-  text(ctx, b, x + wa, y + 1, stamp ? 0 : 1);
-}
-
-// SANDWICH combo — a TRANSIENT line just below the COMBO banner. Shows for ~1.6s
-// on each sandwich pass then blinks off; the count keeps climbing and only resets
-// when the main combo breaks. Emerald, to set it apart from the gold combo.
-export function drawSandwichCombo(ctx, count, timer) {
-  if (timer <= 0 || count <= 0) return;
-  if (timer < 0.4 && Math.floor(performance.now() / 90) % 2 === 0) return;   // blink off
-  const label = "SANDWICH COMBO x" + count;
-  const w = label.length * 4 - 1;
-  const x = ((W - w) / 2) | 0, y = 24;
-  rect(ctx, x - 3, y - 1, w + 6, 8, 0);     // dark plate
-  textCentered(ctx, label, y, 17);          // emerald
-}
-
-// NITROUS meter — a slim row of pips just under the combo banner. Pale-blue
-// pips fill one per combo-tier near miss; a full row ARMS the boost and strobes
-// until the NITRO button is tapped. After a boost the row goes muted blue-gray
-// and refills as the cooldown cars are passed — once spent, building resumes.
-// While a boost runs the row is its draining timer. Hidden when there's
-// nothing to show (clean screen by default).
-export function drawNitroMeter(ctx, { meter, max, cooldown, cooldownMax, active, armed, activeFrac }) {
-  const cellW = 3, cellH = 2, gap = 1;
-  const wTot = max * (cellW + gap) - gap;
-  const x0 = ((W - wTot) / 2) | 0;
-  const y = 34;   // sits below the COMBO banner + the transient SANDWICH line
-  // ── BOOST RUNNING ── The row becomes a draining timer instead of hiding.
-  if (active) {
-    const f = Math.max(0, Math.min(1, activeFrac || 0));
-    const hot = Math.floor(performance.now() / 130) % 2 === 0;
-    rect(ctx, x0 - 2, y - 2, wTot + 4, cellH + 4, 0);        // dark plate
-    rect(ctx, x0, y, wTot, cellH, 4);                        // spent track
-    rect(ctx, x0, y, (wTot * f) | 0, cellH, hot ? 13 : 16);  // pale blue / blue
-    return;
-  }
-  if (!armed && meter <= 0 && cooldown <= 0) return;
-  rect(ctx, x0 - 2, y - 2, wTot + 4, cellH + 4, 0);          // dark plate
-  // ARMED — the whole row strobes white/pale blue: full and waiting on YOUR tap.
-  if (armed) {
-    const hot = Math.floor(performance.now() / 80) % 2 === 0;
-    for (let i = 0; i < max; i++) {
-      rect(ctx, x0 + i * (cellW + gap), y, cellW, cellH, hot ? 1 : 13);
-    }
-    return;
-  }
-  const cooling = cooldown > 0;
-  const fillN = cooling ? Math.max(0, cooldownMax - cooldown) : meter;
-  // Build-up (J3): the last 3 pips pulse before it arms, faster the closer it gets.
-  const near = !cooling && meter >= max - 3 && meter < max;
-  const period = meter >= max - 1 ? 90 : 150;
-  const pulse = near && (Math.floor(performance.now() / period) % 2 === 0);
-  const fillIdx = cooling ? 24 : (pulse ? 1 : 13);          // blue-gray / pale blue (white pulse)
-  for (let i = 0; i < max; i++) {
-    rect(ctx, x0 + i * (cellW + gap), y, cellW, cellH, i < fillN ? fillIdx : 4);
-  }
-}
-
-// (The armed-boost prompt is the hovering HTML NITRO button — see #btn-nitro in
-// index.html, shown/hidden per-frame by main.js.)
-
-
 // Deterministic full-screen starfield for the game-over backdrop (separate from
 // the title's upper-sky stars — these scatter across the whole height).
 const GO_STARS = (() => {
@@ -718,165 +457,6 @@ const GO_STARS = (() => {
   for (let i = 0; i < 26; i++) out.push({ x: (rnd() * W) | 0, y: (rnd() * H) | 0, ph: (rnd() * 1000) | 0 });
   return out;
 })();
-
-// The final-score letter grade — the instant verdict. Returns the matching
-// [minScore, letter, qualifier, paletteIdx] entry from config.GRADES.
-export function gradeFor(score) {
-  for (const g of GRADES) if (score >= g[0]) return g;
-  return GRADES[GRADES.length - 1];
-}
-
-export function drawGameOver(ctx, { name, score, hi, isNew, bestDelta, rankInfo, reason, passed, time, topSpeed, combo, nitros, daily }) {
-  const t = performance.now();
-  const flash = Math.floor(t / 300) % 2 === 0;
-  // Dark backdrop with a quiet twinkling starfield — ties the screen to the
-  // title's night-sky look instead of dead flat black.
-  rect(ctx, 0, 0, W, H, 0);
-  for (const st of GO_STARS) {
-    const tw = (Math.floor(t / 420) + st.ph) % 6;
-    if (tw < 2) continue;                          // most stars rest dim/off
-    rect(ctx, st.x, st.y, 1, 1, tw === 2 ? 4 : 23);
-  }
-
-  const gr = gradeFor(score);        // [min, letter, qualifier, idx]
-
-  // The action buttons live in an HTML bar pinned to the viewport bottom, so the
-  // canvas draws the banner + verdict + a trimmed ledger, centred in the upper
-  // ~66% so they never sit behind that bar.
-  const rowH = 12;
-  const N = 6;                       // ledger rows (score/best live in the verdict)
-  const panelH = rowH * N + 10;
-  const heroH = 22;
-  const totalH = 26 + 2 + heroH + 10 + 10 + panelH;
-  const avail = H * 0.66;
-  const baseY = Math.max(4, ((avail - totalH) / 2) | 0);
-
-  // ── Top banner — "GAME OVER" with premium trim ──
-  const bannerY = baseY;
-  rect(ctx, 0, bannerY, W, 26, 6);
-  rect(ctx, 0, bannerY, W, 2, 7);
-  rect(ctx, 0, bannerY + 24, W, 2, 7);
-  rect(ctx, 0, bannerY + 2, W, 1, 5);              // thin gold trim inside
-  rect(ctx, 0, bannerY + 23, W, 1, 5);
-  textOutlinedCentered(ctx, reason, bannerY + 6, 1, 0, 2, 7);
-
-  // ── GRADE HERO — the big letter + the final score, the verdict at a glance ──
-  let cursor = bannerY + 28;
-  const heroY = cursor;
-  rect(ctx, 6, heroY, W - 12, heroH, 23);          // dark plate
-  rect(ctx, 6, heroY, W - 12, 1, gr[3]);           // top/bottom accent in the grade colour
-  rect(ctx, 6, heroY + heroH - 1, W - 12, 1, gr[3]);
-  textOutlined(ctx, gr[1], 12, heroY + 3, gr[3], 0, 3);          // grade letter, scale 3
-  textRight(ctx, pad(score, 6), W - 10, heroY + 7, 1, 2);        // final score, scale 2
-  cursor += heroH + 1;
-
-  // ── Verdict line — qualifier (left) + best delta (right) ──
-  text(ctx, gr[2], 12, cursor, gr[3], 1);
-  if (isNew && bestDelta > 0) {
-    textRight(ctx, "NEW BEST +" + bestDelta, W - 10, cursor, flash ? 5 : 9, 1);
-  } else if (isNew) {
-    textRight(ctx, "FIRST SCORE!", W - 10, cursor, flash ? 5 : 9, 1);
-  } else {
-    textRight(ctx, "BEST " + pad(hi, 6), W - 10, cursor, 5, 1);
-  }
-  cursor += 10;
-
-  // ── Rank / percentile line — how this run stacks up on the live board ──
-  if (rankInfo && rankInfo.rank && rankInfo.total) {
-    const line = rankInfo.total >= 20
-      ? "TOP " + Math.max(1, Math.ceil(rankInfo.rank / rankInfo.total * 100)) + "%   RANK " + rankInfo.rank + "/" + rankInfo.total
-      : "RANK " + rankInfo.rank + " OF " + rankInfo.total;
-    textCentered(ctx, line, cursor, 13, 1);
-  } else if (rankInfo && rankInfo.offline) {
-    textCentered(ctx, "OFFLINE", cursor, 4, 1);
-  } else {
-    textCentered(ctx, "RANKING...", cursor, 4, 1);      // pending submit
-  }
-  cursor += 10;
-
-  // ── Trimmed ledger ──
-  const statsTop = cursor;
-  rect(ctx, 6, statsTop, W - 12, panelH, 4);
-  rect(ctx, 6, statsTop, W - 12, 1, 1);
-  rect(ctx, 6, statsTop + panelH - 1, W - 12, 1, 0);
-  rect(ctx, 7, statsTop + 1, W - 14, 10, 23);
-  textCentered(ctx, "RESULTS", statsTop + 4, 5, 1);
-
-  const col1 = 12, col2 = W - 12;
-  let y = statsTop + 14, rowN = 0;
-  const statRow = (label, value, valIdx) => {
-    if (rowN % 2 === 1) rect(ctx, 7, y - 2, W - 14, rowH - 1, 23);
-    text(ctx, label, col1, y, 13);
-    textRight(ctx, value, col2, y, valIdx);
-    y += rowH;
-    rowN++;
-  };
-
-  statRow("NAME",       (name || "AAA").slice(0, 10),          5);
-  statRow("TIME",       mmss(time || 0),                       1);
-  statRow("PASSED",     pad(passed != null ? passed : 0, 3),   1);
-  statRow("TOP SPEED",  (topSpeed || 0) + " KMH",              9);
-  statRow("BEST COMBO", "X" + (combo || 0),                    17);
-  statRow("NITROUS",    "X" + (nitros || 0),                   13);
-
-  let bankY = statsTop + panelH + 4;
-
-  // ── DAILY CHALLENGE ── Most retries never pass through the title screen, so
-  // the day's goal has to report here or the player forgets it exists. Drawn
-  // only when there's room for it AND the retry prompt: it's deliberately
-  // outside the centred layout above, so on a cramped viewport it degrades away
-  // instead of pushing TAP TO RETRY off the bottom.
-  if (daily && bankY + 11 < H - 26) {
-    const doneNow = daily.done;
-    if (daily.completedThisRun) {
-      // The moment it lands — a celebration plate.
-      rect(ctx, 6, bankY, W - 12, 10, flash ? 17 : 10);
-      textOutlinedCentered(ctx, "DAILY DONE!", bankY + 2, 1, 0, 1);
-    } else {
-      text(ctx, "DAILY", 8, bankY, doneNow ? 17 : 5);
-      textRight(ctx, doneNow ? "COMPLETE" : (daily.prog + "/" + daily.target), W - 8, bankY, doneNow ? 17 : 13);
-      const frac = daily.target > 0 ? Math.min(1, daily.prog / daily.target) : 1;
-      const barW = W - 16;
-      rect(ctx, 8, bankY + 7, barW, 2, 4);
-      rect(ctx, 8, bankY + 7, Math.max(1, (barW * frac) | 0), 2, doneNow ? 17 : 5);
-    }
-    bankY += 13;
-  }
-
-  // One-tap retry prompt — a blinking hint under the daily line (the whole
-  // canvas is tappable to restart; the HTML PLAY AGAIN button does the same).
-  if (bankY < H - 26) textOutlinedCentered(ctx, "TAP TO RETRY", bankY, flash ? 5 : 1, 0, 1);
-}
-
-// Impact EXPLOSION — a brief expanding fireball + shrapnel sparks + a quick
-// flash, drawn at the car when a chopper barrel detonates on it. A discrete
-// one-shot (like the combo/nitrous flashes), so it adds no continuous optic flow.
-// prog: 0 at detonation → 1 at the end.
-export function drawExplosion(ctx, prog, cx, cy) {
-  const r = (3 + prog * 22) | 0;
-  // Quick screen-space flash on the first frames — an impact pop, not blinding.
-  if (prog < 0.12) ditherRect(ctx, 0, 9, W, H - 31, 1, (Math.floor(performance.now() / 30) & 1), 2);
-  // Fireball — white-hot core fading out to orange as it expands.
-  if (prog < 0.9) {
-    disc(ctx, cx, cy, r, 9);                                 // orange
-    disc(ctx, cx, cy, (r * 0.68) | 0, 5);                    // yellow
-    if (prog < 0.45) disc(ctx, cx, cy, (r * 0.38) | 0, 1);   // white-hot core
-  }
-  // Smoke takes over near the end.
-  if (prog > 0.55) {
-    disc(ctx, cx, cy, (r * 0.75) | 0, 4);
-    disc(ctx, cx - 4, cy - 3, (r * 0.45) | 0, 3);
-    disc(ctx, cx + 4, cy + 2, (r * 0.45) | 0, 3);
-  }
-  // Shrapnel sparks flung outward in 8 directions.
-  if (prog < 0.85) {
-    const spread = 4 + prog * 26;
-    for (let i = 0; i < 8; i++) {
-      const a = i / 8 * Math.PI * 2 + 0.4;
-      rect(ctx, (cx + Math.cos(a) * spread) | 0, (cy + Math.sin(a) * spread) | 0, 2, 2, (i & 1) ? 5 : 9);
-    }
-  }
-}
 
 // ── CRASH IMPACT ── The most important thing that happens in a run used to be
 // the QUIETEST thing on screen: a sound, a 55% speed cut, and a 1.5s blink that
@@ -1015,66 +595,178 @@ export function drawPaused(ctx) {
   ditherRect(ctx, 0, 0, W, H, 0, 0, 1);
 }
 
-// ─── Shareable score card ──────────────────────────────────────────────────────
-// A self-contained results image (NOT the live game-over screen). Drawn at a
-// fixed 160-wide canvas using the same pixel font/sprites, then scaled up to a
-// crisp PNG by the caller. Its own width/height so it never depends on the
-// device's screen aspect.
-export const SHARE_CARD_W = 160;
-export const SHARE_CARD_H = 200;
 
-export function drawShareCard(ctx, { name, score, isNew, time, topSpeed, passed, combo, nitros, world }) {
-  const Wc = SHARE_CARD_W, Hc = SHARE_CARD_H;
-  // Backdrop — black with a quiet starfield and a gold double frame.
-  rect(ctx, 0, 0, Wc, Hc, 0);
+// ─── RACE HUD ─────────────────────────────────────────────────────────────────
+// m:ss.cc — race clocks are close at the line, so hundredths matter.
+export function raceClock(seconds) {
+  if (!Number.isFinite(seconds)) return "--:--.--";
+  const s = Math.max(0, seconds);
+  const m = Math.floor(s / 60);
+  const r = s - m * 60;
+  const whole = Math.floor(r), cs = Math.floor((r - whole) * 100);
+  return m + ":" + (whole < 10 ? "0" : "") + whole + "." + (cs < 10 ? "0" : "") + cs;
+}
+export function placeWord(place) {
+  if (!place) return "DNF";
+  return place + (place === 1 ? "ST" : place === 2 ? "ND" : place === 3 ? "RD" : "TH");
+}
+// The podium colours: gold, silver, bronze; white below the podium.
+function placeIdx(place) { return place === 1 ? 5 : place === 2 ? 2 : place === 3 ? 9 : 1; }
+
+// Where the progress bar runs: between the pause button (top-left) and the
+// sound buttons (top-right), which sit over the canvas there.
+export const PROGRESS = { x0: 30, x1: 128, y: 10 };
+
+// d: { place, total, gap, lead, pct, time, speed, lives, nitro, boostFrac,
+//      ready, draft, field: [{ p (0..1 progress), swatch, isPlayer }] }
+export function drawRaceHud(ctx, d) {
+  const t = performance.now();
+  // ── Top strip: place, gap to the car ahead (or your lead), % complete ──
+  rect(ctx, 0, 0, W, 9, 0);
+  rect(ctx, 0, 8, W, 1, 4);
+  text(ctx, "P" + d.place + "/" + d.total, 4, 2, d.place <= 3 ? 5 : 1);
+  if (d.gap != null && Number.isFinite(d.gap)) {
+    const g = Math.min(9.9, Math.abs(d.gap)).toFixed(1);
+    const s = d.lead ? "LEAD " + g : "GAP " + g;
+    textCentered(ctx, s, 2, d.lead ? 17 : 13);
+  }
+  textRight(ctx, Math.floor(Math.max(0, Math.min(1, d.pct)) * 100) + "%", 128, 2, 1);
+
+  // ── Progress bar: the whole field on one line, the flag at the end ──
+  const { x0, x1, y } = PROGRESS;
+  const span = x1 - 6 - x0;
+  rect(ctx, x0 - 2, y - 1, x1 - x0 + 4, 6, 0);             // plate
+  rect(ctx, x0, y + 1, span, 2, 23);                       // track
+  for (let i = 0; i < 4; i++) {                            // chequered flag
+    rect(ctx, x1 - 5 + (i & 1) * 2, y + (i >> 1) * 2, 2, 2, (i === 0 || i === 3) ? 1 : 0);
+  }
+  for (const f of d.field) {
+    if (f.isPlayer) continue;
+    const fx = x0 + Math.round(Math.max(0, Math.min(1, f.p)) * span);
+    rect(ctx, fx - 1, y, 2, 4, f.swatch);
+  }
+  const me = d.field.find((f) => f.isPlayer);
+  if (me) {
+    const fx = x0 + Math.round(Math.max(0, Math.min(1, me.p)) * span);
+    rect(ctx, fx - 2, y - 1, 4, 6, 0);
+    rect(ctx, fx - 1, y, 2, 4, 1);                          // you: white, outlined
+  }
+
+  // ── Bottom panel: speed | race clock | lives | nitro ──
+  const panelTop = H - 22;
+  rect(ctx, 0, panelTop, W, 22, 4);
+  rect(ctx, 0, panelTop, W, 1, 1);
+  rect(ctx, 0, panelTop + 1, W, 1, 2);
+  rect(ctx, 0, H - 1, W, 1, 0);
+  for (const sx of [48, 88, 126]) {
+    rect(ctx, sx, panelTop + 4, 1, 15, 0);
+    rect(ctx, sx + 1, panelTop + 4, 1, 15, 3);
+  }
+  // Speed — a boost reads past 200 in nitrous blue.
+  drawSprite(ctx, ICN_SPEED, 3, panelTop + 7);
+  const topKmh = PHYS.topSpeedKmh || 200;
+  const kmh = Math.round(d.speed / PHYS.maxSpeed * topKmh);
+  text(ctx, pad(kmh, 3), 13, panelTop + 9, kmh > topKmh ? 13 : kmh >= topKmh - 5 ? 5 : 1);
+  text(ctx, "KMH", 13, panelTop + 15, 5);
+  // Race clock.
+  const clk = raceClock(d.time);
+  text(ctx, clk.slice(0, clk.indexOf(".")), 54, panelTop + 9, 1);
+  text(ctx, "TIME", 58, panelTop + 15, 5);
+  // Lives — on the last one the lone heart beats.
+  const livesCount = Math.max(0, d.lives || 0);
+  const lastBeat = livesCount === 1 && Math.floor(t / 260) % 2 === 0;
+  for (let i = 0; i < 3; i++) {
+    const x = 92 + i * 8;
+    if (i < livesCount && !(i === 0 && lastBeat)) drawSprite(ctx, ICN_HEART, x, panelTop + 8);
+    else rect(ctx, x + 1, panelTop + 9, 5, 4, 0);
+  }
+  text(ctx, "LIVES", 92, panelTop + 15, 5);
+  // Nitro — the bar fills pale blue; full it strobes READY; burning it drains.
+  const bx = 130, bw = 26, by = panelTop + 8;
+  rect(ctx, bx - 1, by - 1, bw + 2, 6, 0);
+  rect(ctx, bx, by, bw, 4, 23);
+  if (d.boostFrac > 0) {
+    rect(ctx, bx, by, Math.max(1, (bw * d.boostFrac) | 0), 4, Math.floor(t / 90) % 2 ? 16 : 13);
+    text(ctx, "BOOST", 133, panelTop + 15, 13);
+  } else if (d.ready) {
+    const hot = Math.floor(t / 110) % 2 === 0;
+    rect(ctx, bx, by, bw, 4, hot ? 1 : 13);
+    text(ctx, "READY", 133, panelTop + 15, hot ? 1 : 13);
+  } else {
+    rect(ctx, bx, by, (bw * Math.max(0, Math.min(1, d.nitro))) | 0, 4, 13);
+    const drafting = d.draft > 0.2;
+    text(ctx, drafting ? "DRAFT" : "NITRO", 133, panelTop + 15, drafting ? 13 : 5);
+  }
+}
+
+// A paint-trading contact between two racers: a few sparks at the point they
+// touched, gone in a quarter of a second. Pinned to the spot, so no motion of
+// its own beyond the sparks. prog: 0 -> 1.
+export function drawBumpSparks(ctx, prog, cx, cy) {
+  if (prog < 0 || prog >= 1) return;
+  const spread = 2 + prog * 7;
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + 0.6;
+    rect(ctx, (cx + Math.cos(a) * spread) | 0, (cy + Math.sin(a) * spread) | 0, 1, 1, (i & 1) ? 5 : 1);
+  }
+}
+
+// ─── RESULTS ──────────────────────────────────────────────────────────────────
+// res: { raceId, raceName, rows: [{ name, time, isPlayer, swatch }], place
+// (null = DNF), time, newBest, unlockedNext, nextId, need, lastRace }. Drawn in
+// the upper part of the screen; the HTML action bar (RETRY / NEXT RACE / MENU)
+// sits under it.
+export function drawRaceResults(ctx, res) {
+  const t = performance.now();
+  const flash = Math.floor(t / 300) % 2 === 0;
+  rect(ctx, 0, 0, W, H, 0);
   for (const st of GO_STARS) {
-    if (((st.x * 7 + st.y) % 5) < 2) continue;            // sparse, deterministic
-    rect(ctx, st.x % Wc, st.y % Hc, 1, 1, (st.x % 3 === 0) ? 23 : 4);
+    const tw = (Math.floor(t / 420) + st.ph) % 6;
+    if (tw < 2) continue;
+    rect(ctx, st.x, st.y, 1, 1, tw === 2 ? 4 : 23);
   }
-  rect(ctx, 0, 0, Wc, 2, 5); rect(ctx, 0, Hc - 2, Wc, 2, 5);
-  rect(ctx, 0, 0, 2, Hc, 5); rect(ctx, Wc - 2, 0, 2, Hc, 5);
-  rect(ctx, 3, 3, Wc - 6, 1, 9); rect(ctx, 3, Hc - 4, Wc - 6, 1, 9);
+  if (!res) return;
+  const rowH = 9;
+  const totalH = 22 + 4 + 20 + 10 + 10 + rowH * res.rows.length + 6 + 12 + 10;
+  let y = Math.max(4, ((H * 0.66 - totalH) / 2) | 0);
 
-  // Corner cars for flair (player red left, rival blue right).
-  drawSprite(ctx, SPR_PLAYER, 8, 8);
-  drawSprite(ctx, SPR_AI_BLUE, Wc - 20, 8, true);
+  // Banner — FINISHED in green, DNF in red.
+  const dnf = !res.place;
+  rect(ctx, 0, y, W, 22, dnf ? 6 : 11);
+  rect(ctx, 0, y, W, 2, dnf ? 7 : 0);
+  rect(ctx, 0, y + 20, W, 2, dnf ? 7 : 0);
+  textOutlinedCentered(ctx, dnf ? "DNF" : "FINISHED", y + 4, 1, 0, 2, dnf ? 7 : 0);
+  y += 26;
 
-  // Title.
-  textOutlinedCentered(ctx, "JOSHUA 1", 8, 5, 0, 2, 7);
-  textOutlinedCentered(ctx, "RACING", 26, 6, 0, 1, 7);
+  // The place, big, in podium colours — and the race it was.
+  textOutlinedCentered(ctx, placeWord(res.place), y, dnf ? 6 : placeIdx(res.place), 0, 3);
+  y += 20;
+  textCentered(ctx, "RACE " + res.raceId + " - " + res.raceName, y, 13);
+  y += 10;
+  if (!dnf) textCentered(ctx, "TIME " + raceClock(res.time) + (res.newBest ? "  BEST!" : ""), y, res.newBest && flash ? 17 : 1);
+  else textCentered(ctx, "OUT OF LIVES", y, 6);
+  y += 10;
 
-  // Score hero + letter grade badge.
-  const gr = gradeFor(score);
-  textCentered(ctx, "FINAL SCORE", 42, 5);
-  textOutlinedCentered(ctx, pad(score, 6), 50, 1, 0, 2);
-  textCentered(ctx, "GRADE " + gr[1] + "  " + gr[2], isNew ? 64 : 66, gr[3]);
-  if (isNew) textCentered(ctx, "NEW HI SCORE!", 74, 17);
+  // The finishing order.
+  res.rows.forEach((r, i) => {
+    if (r.isPlayer) rect(ctx, 8, y - 2, W - 16, rowH, 23);
+    text(ctx, String(i + 1), 12, y, placeIdx(i + 1));
+    rect(ctx, 20, y, 3, 5, r.swatch != null ? r.swatch : 1);
+    text(ctx, r.name.slice(0, 10), 26, y, r.isPlayer ? 5 : 1);
+    textRight(ctx, Number.isFinite(r.time) ? raceClock(r.time) : "DNF", W - 12, y, Number.isFinite(r.time) ? 1 : 6);
+    y += rowH;
+  });
+  y += 6;
 
-  // Driver.
-  textCentered(ctx, "DRIVER  " + (name || "AAA").slice(0, 10), isNew ? 82 : 76, 13);
-
-  // Stat ledger — alternating shaded rows.
-  let y = 96, rowN = 0;
-  const row = (label, value, vi) => {
-    if (rowN % 2 === 0) rect(ctx, 6, y - 2, Wc - 12, 11, 23);
-    text(ctx, label, 10, y, 13);
-    textRight(ctx, value, Wc - 10, y, vi);
-    y += 12; rowN++;
-  };
-  row("TIME", mmss(time || 0), 1);
-  row("TOP SPEED", (topSpeed || 0) + " KMH", 9);
-  row("PASSED", pad(passed || 0, 3), 1);
-  row("BEST COMBO", "X" + (combo || 0), 17);
-  row("NITROUS", "X" + (nitros || 0), 13);
-
-  // World-record challenge line.
-  if (world && world.score > 0) {
-    rect(ctx, 6, y, Wc - 12, 1, 4); y += 3;
-    text(ctx, "WORLD", 10, y, 5);
-    text(ctx, (world.name || "???").slice(0, 8), 44, y, 13);
-    textRight(ctx, pad(world.score, 6), Wc - 10, y, 5);
+  // What it means for the career.
+  let line = "", idx = 13;
+  if (res.unlockedNext) { line = "RACE " + res.unlockedNext + " UNLOCKED!"; idx = flash ? 5 : 17; }
+  else if (res.lastRace && res.place === 1) { line = "CAREER CHAMPION!"; idx = flash ? 5 : 1; }
+  else if (!res.nextId && !res.lastRace) {
+    line = (res.need === 1 ? "WIN" : "FINISH TOP " + res.need) + " TO UNLOCK RACE " + (res.raceId + 1);
+    idx = 9;
   }
-
-  // Footer.
-  textCentered(ctx, "JOSHUA1-RACER.VERCEL.APP", Hc - 11, 5);
+  if (line) textCentered(ctx, line, y, idx);
+  y += 12;
+  if (y < H - 26) textOutlinedCentered(ctx, "TAP TO RETRY", y, flash ? 5 : 1, 0, 1);
 }

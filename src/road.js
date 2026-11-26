@@ -293,3 +293,25 @@ export function project(map, playerZ, _x, entity) {
 }
 
 export const VIEW_AHEAD = VIEW_AHEAD_METERS;
+
+// A line painted across the road at world distance z: the grid's white start
+// line, or the chequered finish. One band that passes by once, like a car, so
+// it is not a repeating pattern and cannot strobe.
+export function drawRoadLine(ctx, map, playerZ, z, kind) {
+  const dist = z - playerZ;
+  if (dist > VIEW_AHEAD_METERS || dist < -60) return;
+  const y = Math.round(distToY(dist));
+  if (y < -8 || y > H + 8) return;
+  const halfW = map.roadHalfWidth;
+  const x0 = Math.round(W / 2 + map.biasX - halfW), w = Math.round(halfW * 2);
+  if (kind === "finish") {
+    const cell = 3;
+    for (let row = 0; row < 2; row++) {
+      for (let cx = 0; cx * cell < w; cx++) {
+        rect(ctx, x0 + cx * cell, y + row * cell, Math.min(cell, w - cx * cell), cell, ((cx + row) & 1) ? 0 : 1);
+      }
+    }
+  } else {
+    rect(ctx, x0, y, w, 2, 1);
+  }
+}

@@ -1,8 +1,9 @@
-// Player car — auto-accelerate with a start-of-race speed ramp, brake, steer, slip.
+// Player car — auto gas from a standing start, slipstream, nitrous, steer, slip.
 import { PHYS, RACE, PLAYER_Y, W } from "../config.js";
 import { drawSpriteNN, drawShadowNN, disc, rect } from "../render.js";
 import { roadCenterX, headlightsLit } from "../road.js";
 import { selectedSprite } from "../garage.js";
+import { carAccel } from "./racers.js";
 
 // Player car scale. Nudged to 1.05 (+5%) per request so the Ferrari reads a
 // touch larger on screen. This is a small UPSCALE via nearest-neighbour
@@ -13,10 +14,14 @@ const PLAYER_SCALE = 1.05;
 
 export function makePlayer() {
   return {
-    z: 0,            // world distance traveled (meters)
+    z: 0,            // world distance traveled (meters) — 0 is your grid slot
     x: 0,            // lateral offset from road center (pixels)
-    speed: PHYS.startSpeed,
+    speed: 0,        // a race starts at a standstill on the grid
     boost: 0,        // seconds of NITROUS BOOST remaining (speed only)
+    nitro: 0,        // the nitro bar, 0..1 (fills from near misses + the slipstream)
+    draft: 0,        // slipstream strength this frame, 0..1 (set by main.js)
+    isPlayer: true,  // racers.js shoves you through `bounce`, a rival through `knock`
+    finished: false, finishTime: 0,
     slip: 0,         // seconds of slip remaining (reverses steering)
     edgeContact: 0,  // which fence the car is currently against (-1/0/+1)
     bounce: 0,       // remaining inward rubber-fence rebound (px)
@@ -24,65 +29,34 @@ export function makePlayer() {
     multTime: 0,
     lastSpeedTier: 0,
     invuln: 0,
-    raceTime: 0,     // seconds since race started (drives the speed ramp)
-    lives: 3,        // endless survival — 3 hits and you're out
+    raceTime: 0,     // seconds since GO
+    lives: RACE.startLives,   // 3 crashes into traffic and your race is over (DNF)
     steerVis: 0,     // raw steer this frame (drives the lean sprite)
     steerEased: 0,   // eased effective steer (gentle from rest, snappy on release/reverse)
     _wasBraking: false,
   };
 }
 
-// Three-phase target ramp, with a KNEE at 150 km/h where acceleration halves:
-//   Phase 1: punchy linear climb to ~100 km/h equivalent in `rampPhase1Seconds`.
-//   Phase 2: moderate linear climb 100 → 150 km/h over `rampPhase2Seconds`.
-//   Phase 3: 150 → 200 km/h at `rampUpperRateFactor`× the phase-2 rate (so the
-//            last stretch to top speed is a deliberate slow grind).
-function rampTarget(raceTime) {
-  const kmhToSpeed = (kmh) => PHYS.maxSpeed * (kmh / PHYS.topSpeedKmh);
-  const phase1Top = kmhToSpeed(PHYS.phase1Kmh);   // 100 km/h
-  const kneeTop   = kmhToSpeed(PHYS.kneeKmh);     // 150 km/h
-  const p1End = PHYS.rampPhase1Seconds;
-  const p2End = p1End + PHYS.rampPhase2Seconds;                          // hits 150 km/h
-  const p3Dur = PHYS.rampPhase2Seconds / (PHYS.rampUpperRateFactor || 1);
-  const p3End = p2End + p3Dur;                                           // hits top speed
-
-  if (raceTime <= p1End) {
-    return PHYS.startSpeed + (phase1Top - PHYS.startSpeed) * (raceTime / p1End);
-  }
-  if (raceTime <= p2End) {
-    return phase1Top + (kneeTop - phase1Top) * ((raceTime - p1End) / PHYS.rampPhase2Seconds);
-  }
-  if (raceTime >= p3End) return PHYS.maxSpeed;
-  return kneeTop + (PHYS.maxSpeed - kneeTop) * ((raceTime - p2End) / p3Dur);
-}
-
-// The car's PACE: its speed with any nitrous overspeed taken off (capped at the
-// normal ramp target). main.js keys difficulty on this, so a boost never ages
-// the run. Below the target (after a crash, say) it is simply the speed.
-export function paceSpeed(p) {
-  return Math.min(p.speed, rampTarget(p.raceTime));
-}
-
 export function updatePlayer(p, dt, input, map, callbacks) {
   p.raceTime += dt;
 
-  // Target speed. Nitrous (boost) lifts both the target and the hard cap to
-  // maxSpeed * boostFactor, so a boost genuinely surges past normal top speed.
-  const boostCap = PHYS.maxSpeed * (PHYS.boostFactor || 1);
-  let target = rampTarget(p.raceTime);
-  if (p.boost > 0) {
-    target = boostCap;
+  // Target speed: top speed, lifted a little by the slipstream (p.draft, set by
+  // main.js) and a lot by nitrous (p.boost seconds left). Off the line the car
+  // pulls hard and tails off toward the top (carAccel — the rivals use the same
+  // curve); above the target (a boost just ended, a bump punted it) it eases
+  // back down on drag rather than snapping.
+  let target = PHYS.maxSpeed * (1 + RACE.draftSpeedBonus * (p.draft || 0));
+  const boosting = p.boost > 0;
+  if (boosting) {
+    target *= PHYS.boostFactor;
     p.boost = Math.max(0, p.boost - dt);
   }
-
   if (p.speed < target) {
-    p.speed = Math.min(target, p.speed + PHYS.accel * dt);
+    p.speed = Math.min(target, p.speed + carAccel(p.speed, PHYS.maxSpeed, boosting) * dt);
   } else if (p.speed > target) {
     p.speed = Math.max(target, p.speed - PHYS.drag * dt);
   }
   if (p.speed < 4) p.speed = 4;     // never fully stop — always a slow crawl minimum
-  const cap = p.boost > 0 ? boostCap : PHYS.maxSpeed;
-  if (p.speed > cap) p.speed = cap;
 
   // Threshold-crossing accent.
   const tier =
@@ -249,7 +223,7 @@ export function beamAnchor(p, map, ns) {
 // pale-blue core and a white spit, the colour of a nitrous burn (and not the
 // orange of the fire a crash or a barrel makes). Pinned to the car, so the
 // flicker adds no optic flow.
-function drawNitroFlames(ctx, cx, baseY, t = performance.now()) {
+export function drawNitroFlames(ctx, cx, baseY, t = performance.now()) {
   const flick = (Math.sin(t / 40) + Math.sin(t / 17)) * 0.5;  // -1..1
   for (const ox of [-3, 3]) {
     const len = 6 + Math.round(flick * 2 + 2);

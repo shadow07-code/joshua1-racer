@@ -25,6 +25,7 @@ export function makeTrafficSystem(opts = {}) {
     phrase: null,                // current traffic PHRASE (set by the pattern director)
     rowGapZ: opts.rowGapZ || 34, // distance between rows in world meters
     densityMul: 1.0,             // current difficulty density (set by main.js)
+    keep: 1,                     // fraction of a row's cars actually placed (< 1 = lighter traffic)
     passedCount: 0,
     rowsSpawned: 0,
     nextOncomingZ: null,         // z of the next wrong-way car (null until unlocked)
@@ -142,6 +143,11 @@ function spawnRow(sys, map) {
     lanesToFill = [];
     for (let i = 0; i < LANES; i++) if (!open.has(i)) lanesToFill.push(i);
   }
+
+  // LIGHT TRAFFIC (a career race): each car of the row is only placed with
+  // probability `keep`. Dropping cars can only open the road, so the gap lane
+  // and every corridor stay exactly as threadable as before.
+  if (sys.keep < 1) lanesToFill = lanesToFill.filter(() => Math.random() < sys.keep);
 
   // Wall cars hold their lane (clean, readable weave); only the lone breather car
   // is likely to drift. Gauntlet + closing flanks never take a RANDOM drift

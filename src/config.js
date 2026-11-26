@@ -56,17 +56,9 @@ export const PHYS = {
   // traffic stays proportionally paced (relative speeds unchanged).
   maxSpeed: 65,
   cruiseSpeed: 65,
-  // NITROUS BOOST overspeed — speed is allowed up to maxSpeed*boostFactor while
-  // the player.boost timer is running, for a real "kick" out of the boost.
-  boostFactor: 1.10,
-  // Three-phase ramp with a KNEE at 150 km/h where the climb rate HALVES:
-  //   0 → 100 km/h over `rampPhase1Seconds` — punchy launch.
-  //   100 → 150 km/h over `rampPhase2Seconds` — moderate mid climb.
-  //   150 → 200 km/h at `rampUpperRateFactor`× the mid rate — a slow grind to top.
-  rampPhase1Seconds: 4,
-  rampPhase2Seconds: 40,
-  rampUpperRateFactor: 0.5,   // accel above 150 km/h = 50% of the 100→150 rate
-  accel: 14,
+  // NITROUS BOOST overspeed — the target while a boost burns is
+  // maxSpeed*boostFactor (230 km/h on the HUD), for a real kick past the field.
+  boostFactor: 1.15,
   drag: 5,
   fenceBounce: 7,          // px the car springs back inward after hitting an edge
   fenceSpeedKeep: 0.88,    // speed retained on a fence bump (slight reduction)
@@ -153,16 +145,40 @@ export const RACE = {
   // COMBO plate gold for this long and rings a two-note chime. The number used
   // to change silently, so the ladder the whole score rides on went unnoticed.
   comboTierStamp: 0.14,
-  // NITROUS BOOST (replaced RAMPAGE 2026-11-17): an unbroken chain of
-  // `nitroNearMisses` combo-tier near misses fills the meter and ARMS the
-  // boost — the player fires it with the NITRO button when THEY choose. It is
-  // ONLY a speed boost (PHYS.boostFactor for `nitroDuration` s): no
-  // invincibility, nothing gets smashed, and a hit is a hit (it also puts the
-  // boost out). When a boost ends the meter is LOCKED until
-  // `nitroCooldownPasses` cars have been passed — no back-to-back boosts.
-  nitroNearMisses: 14,
-  nitroCooldownPasses: 10,
-  nitroDuration: 7,        // seconds of boost
+  // ── RACING (career sprints, 2026-11-26) ─────────────────────────────────────
+  // A standing start: the car pulls `launchAccel` off the line, tailing off as
+  // it nears top speed (~3 s to 100 km/h, ~12 s to 200), never below
+  // `accelFloor`. Rivals use the same curve, scaled to their own top speed.
+  launchAccel: 12,
+  accelFloor: 0.8,
+  rivals: 5,
+  // NITROUS: the bar fills from close passes through traffic and from riding a
+  // rival's SLIPSTREAM; full, the NITRO button fires the whole bar as one boost
+  // (PHYS.boostFactor for `nitroDuration` s, with a hard `nitroAccel` kick). It
+  // is ONLY a speed boost: a crash still costs a life, and puts it out.
+  nitroDuration: 4,
+  nitroAccel: 9,
+  nitroPerNearMiss: 0.14,   // bar per close pass (x up to 1.5 for a tight one)
+  nitroDraftRate: 0.22,     // bar per second in a full-strength slipstream
+  // SLIPSTREAM (tailgating): tucked in within `draftRange` m behind a racer and
+  // inside its wake (`draftHalfWidth` px either side of its line), full
+  // strength inside `draftFull` m. It fills the bar and lifts top speed a bit.
+  draftRange: 26,
+  draftFull: 8,
+  draftHalfWidth: 8,
+  draftSpeedBonus: 0.04,
+  aiNitroTrickle: 0.02,     // a rival's bar also fills slowly on its own (/s)...
+  aiNitroPerPass: 0.06,     // ...and from each close pass through traffic
+  aiBrake: 12,              // m/s^2 a boxed-in rival backs off at
+  // PAINT-TRADING between racers (resolveBumps): never a crash, never a life.
+  bumpCooldown: 0.25,       // s before the same car can bump again
+  bumpRearScrub: 0.06,      // rear-ender: the car behind drops to the front car's speed, less this
+  bumpPunt: 0.6,            // m/s the car in front is punted
+  bumpShovePx: 6,           // side contact: each car shoved this far apart
+  bumpSideScrub: 0.02,      // ...losing this fraction of its speed
+  firstTrafficZ: 170,       // traffic starts this far up the road, so the launch is clean
+  finishCoast: 2.2,         // s of driving on past the line before the results
+  biomeLenM: 3000,          // a zone change every 3 km
   // Tension/release pacing: traffic spacing breathes ±densityWaveAmp around the
   // ramped base on a densityWavePeriod-second cycle (surge → breather → surge).
   densityWaveAmp: 0.18,
