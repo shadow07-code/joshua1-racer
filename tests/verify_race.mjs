@@ -174,7 +174,7 @@ const car = (dz, dx, speed = 15) => {
   const overlap = (a, b) => Math.min(W2 - Math.abs(a.x - b.x), L2 - Math.abs(a.z - b.z));
   // You steer INTO a rival alongside, for a second and a half.
   p.x = laneX(2, half); p.steerEased = 0;
-  Object.assign(r, { z: p.z, x: laneX(3, half), speed: p.speed, lane: 3, think: 9, knock: 0 });
+  Object.assign(r, { z: p.z, x: laneX(3, half), speed: p.speed, lane: 3, think: 9, knock: 0, lift: 0 });
   const b0 = H.audioCalls("sfxBump").length;
   let worst = -99, crossed = false, rMax = r.x;
   H.key("ArrowRight");
@@ -192,7 +192,7 @@ const car = (dz, dx, speed = 15) => {
   // Rear-ending a slower rival: held behind it, at its speed.
   H.run(1); quietRoad();
   p.x = laneX(2, half);
-  Object.assign(r, { x: p.x, lane: 2, z: p.z + 12, speed: 30, think: 9, knock: 0, boost: 0 });
+  Object.assign(r, { x: p.x, lane: 2, z: p.z + 12, speed: 30, think: 9, knock: 0, lift: 0, boost: 0 });
   p.speed = 60;
   let through = false, punt = 0, prev = r.speed;
   for (let i = 0; i < 120; i++) {
@@ -207,7 +207,7 @@ const car = (dz, dx, speed = 15) => {
   // A faster rival from behind can't go through YOU either.
   H.run(1); quietRoad();
   p.x = laneX(2, half);
-  Object.assign(r, { x: p.x, lane: 2, z: p.z - 15, speed: p.speed + 12, boost: 4, think: 9, knock: 0 });
+  Object.assign(r, { x: p.x, lane: 2, z: p.z - 15, speed: p.speed + 12, boost: 4, think: 9, knock: 0, lift: 0 });
   let thru = false;
   for (let i = 0; i < 150; i++) { r.think = 9; r.lane = 2; r.boost = Math.max(r.boost, 1); H.tick(); if (r.z > p.z - L2 + 0.05) thru = true; }
   add("C5 a faster rival rear-ending you can't drive through you (and it's no crash for you)", !thru && p.lives === 3,
@@ -218,7 +218,7 @@ const car = (dz, dx, speed = 15) => {
   r.boost = 0;
   H.run(1); quietRoad();
   p.x = laneX(2, half);
-  Object.assign(r, { lane: 3, z: p.z - L2 - 0.5, speed: p.speed + 8, boost: 4, think: 9, knock: 0 });
+  Object.assign(r, { lane: 3, z: p.z - L2 - 0.5, speed: p.speed + 8, boost: 4, think: 9, knock: 0, lift: 0 });
   let n = 0, checked = false;
   while (r.z < p.z + L2 + 1 && n++ < 180) {
     r.think = 9; r.lane = 3; r.boost = Math.max(r.boost, 1); r.x = p.x + W2 - 1.5;
@@ -229,8 +229,8 @@ const car = (dz, dx, speed = 15) => {
   // Rival on rival.
   start(); settle(8); quietRoad();
   const [a, b] = g.racers; g.racers.length = 2;
-  Object.assign(a, { lane: 0, x: laneX(0, half), z: g.player.z + 40, speed: 40, think: 9, knock: 0, boost: 0 });
-  Object.assign(b, { lane: 0, x: laneX(0, half), z: g.player.z + 25, speed: 60, think: 9, knock: 0, boost: 4 });
+  Object.assign(a, { lane: 0, x: laneX(0, half), z: g.player.z + 40, speed: 40, think: 9, knock: 0, lift: 0, boost: 0 });
+  Object.assign(b, { lane: 0, x: laneX(0, half), z: g.player.z + 25, speed: 60, think: 9, knock: 0, lift: 0, boost: 4 });
   let worst2 = -99;
   for (let i = 0; i < 150; i++) { a.think = b.think = 9; a.lane = b.lane = 0; a.speed = Math.min(a.speed, 40); H.tick(); worst2 = Math.max(worst2, overlap(a, b)); }
   add("C7 rivals are solid to each other too", worst2 <= 0.05, `worst overlap ${worst2.toFixed(2)}`);

@@ -194,9 +194,9 @@ export const RACE = {
   // +bandBehind of its pace, `bandRange` m past `bandBehindFrom` m back) and one
   // well ahead eases off (up to -bandAhead past `bandAheadFrom` m) — a few %, so
   // the race keeps coming back to you instead of stringing out into a time trial.
-  bandBehindFrom: 30,
-  bandAheadFrom: 50,
-  bandRange: 200,
+  bandBehindFrom: 15,
+  bandAheadFrom: 30,
+  bandRange: 120,
   bandBehind: 0.12,
   bandAhead: 0.07,
   // TRAFFIC RHYTHM in a race: rows every `raceRowGap` m (closer on busier races),
@@ -204,10 +204,10 @@ export const RACE = {
   // road gets busier toward the line (density raceDensityStart -> End: more
   // squeeze rows, fewer open lanes; rows up to 25% closer) and breathes in
   // surges and lulls (densityWaveAmp/Period).
-  raceRowGap: 64,
-  raceKeep: [0.55, 0.45],
-  raceDensityStart: 1.2,
-  raceDensityEnd: 1.65,
+  raceRowGap: 70,
+  raceKeep: [0.45, 0.45],
+  raceDensityStart: 1.0,
+  raceDensityEnd: 1.4,
   // Racing feedback.
   placeCalloutCool: 0.6,    // s between "P3!" callouts
   takedownWindow: 1.5,      // s after you touched a rival that its traffic crash is YOUR takedown

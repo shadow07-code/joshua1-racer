@@ -148,8 +148,9 @@ function spawnRow(sys, map) {
 
   // LIGHT TRAFFIC (a career race): each car of the row is only placed with
   // probability `keep`. Dropping cars can only open the road, so the gap lane
-  // and every corridor stay exactly as threadable as before.
-  if (sys.keep < 1) lanesToFill = lanesToFill.filter(() => Math.random() < sys.keep);
+  // and every corridor stay exactly as threadable as before. A breather keeps
+  // its one car (an exhale, not an empty void).
+  if (sys.keep < 1 && ph.type !== "breather") lanesToFill = lanesToFill.filter(() => Math.random() < sys.keep);
 
   // Wall cars hold their lane (clean, readable weave); only the lone breather car
   // is likely to drift. Gauntlet + closing flanks never take a RANDOM drift
