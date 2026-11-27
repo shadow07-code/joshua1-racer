@@ -4,6 +4,7 @@ import { KEYS } from "./config.js";
 
 const state = {
   steer: 0,
+  both: false,                  // left AND right held: the nitro gesture
   brake: false,                 // legacy: always false now (kept so callers don't break)
   pressed: new Set(),           // edge-triggered, consumed by main loop
 };
@@ -22,9 +23,18 @@ const btnHeld = { L: 0, R: 0 }; // on-screen pads: press seq while held, 0 when 
 // one lifts), so the car stopped dead for the whole overlap, then pulled away
 // from rest: measured, every ms of overlap added a ms to the reversal (a 150 ms
 // overlap took 183 ms to come back 3 px, against 50 ms for a clean handoff).
+//
+// BOTH SIDES HELD is the NITRO gesture (main.js burns the tank while it lasts),
+// so while two thumbs are down the car holds its line: steer 0, `both` true.
+// That gives a two-thumb reversal its overlap back (the car stops turning for
+// those ms); player.js takes the exit from it at the snappy reversal rate, so
+// the new direction bites at once instead of easing in from rest.
 function recompute() {
-  let s = 0, best = 0;
-  const consider = (dir, seq) => { if (seq > best) { best = seq; s = dir; } };
+  let s = 0, best = 0, left = false, right = false;
+  const consider = (dir, seq) => {
+    if (dir < 0) left = true; else right = true;
+    if (seq > best) { best = seq; s = dir; }
+  };
   for (const [k, seq] of heldKeys) {
     if (KEYS.left.includes(k)) consider(-1, seq);
     else if (KEYS.right.includes(k)) consider(1, seq);
@@ -35,7 +45,8 @@ function recompute() {
     if (t.side === "L") consider(-1, t.seq);
     else if (t.side === "R") consider(1, t.seq);
   }
-  state.steer = s;
+  state.both = left && right;
+  state.steer = state.both ? 0 : s;
   state.brake = false;
 }
 

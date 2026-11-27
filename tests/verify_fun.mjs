@@ -227,7 +227,7 @@ if (sections.includes("8")) {
   g.traffic.nextRowZ = cur0;
 }
 
-// ═══ 9. LAST PRESS WINS — a second thumb turns the car instead of stopping it ═
+// ═══ 9. STEERING INPUT — one side steers; BOTH held = hold your line (nitro) ═
 if (sections.includes("9")) {
   const IN = await import("../src/input.js");
   const steer = () => IN.getInput().steer;
@@ -237,7 +237,7 @@ if (sections.includes("9")) {
   IN.releaseAllInput();
   // Screen halves (the main mobile control).
   touch("touchstart", 1, 90);                        add("9a left half held: steer -1", steer() === -1);
-  touch("touchstart", 2, 290);                       add("9b right thumb lands while left is held: steer +1 at once (was 0)", steer() === 1, steer());
+  touch("touchstart", 2, 290);                       add("9b right thumb lands while left is held: the car holds its line (both = the nitro gesture)", steer() === 0 && IN.getInput().both === true, steer());
   touch("touchend", 2, 290);                         add("9c lift the right: falls back to the left still held", steer() === -1);
   touch("touchstart", 3, 290); touch("touchend", 1, 90); add("9d lift the older left: stays right", steer() === 1);
   touch("touchend", 3, 290);                         add("9e both up: 0", steer() === 0);
@@ -247,23 +247,24 @@ if (sections.includes("9")) {
   touch("touchstart", 5, 290, 100);                  add("9h the neutral top band still never steers", steer() === 0);
   touch("touchend", 5, 290, 100);
   // Keyboard.
-  H.key("ArrowLeft");  H.key("ArrowRight");          add("9i keys: right pressed while left held -> +1", steer() === 1);
-  H.key("ArrowRight"); /* auto-repeat keydown */      add("9j key auto-repeat doesn't re-order", steer() === 1);
-  H.key("ArrowLeft");  /* repeat of the older key */  add("9k ...even for the older key", steer() === 1);
-  H.key("ArrowRight", "keyup");                      add("9l release right: back to left", steer() === -1);
+  H.key("ArrowLeft");  H.key("ArrowRight");          add("9i keys: both arrows held -> hold the line", steer() === 0 && IN.getInput().both);
+  H.key("ArrowRight"); /* auto-repeat keydown */      add("9j key auto-repeat changes nothing", steer() === 0 && IN.getInput().both);
+  H.key("ArrowLeft");  /* repeat of the older key */  add("9k ...even for the older key", steer() === 0 && IN.getInput().both);
+  H.key("ArrowRight", "keyup");                      add("9l release right: back to left", steer() === -1 && !IN.getInput().both);
   H.key("ArrowLeft", "keyup");                       add("9m keys up: 0", steer() === 0);
   // On-screen pads.
-  pad("R", "pointerdown"); pad("L", "pointerdown");  add("9n pads: left pressed while right held -> -1 (was 0)", steer() === -1);
+  pad("R", "pointerdown"); pad("L", "pointerdown");  add("9n pads: both pads held -> hold the line", steer() === 0 && IN.getInput().both);
   pad("L", "pointerup");                             add("9o release left pad: back to right", steer() === 1);
   pad("R", "pointerup");                             add("9p pads up: 0", steer() === 0);
   // Mixed sources follow recency too.
-  pad("L", "pointerdown"); touch("touchstart", 6, 290); add("9q pad left then screen right -> +1 (the pad used to always win)", steer() === 1);
+  pad("L", "pointerdown"); touch("touchstart", 6, 290); add("9q a pad and the other screen half count as both too", steer() === 0 && IN.getInput().both);
   // Backgrounding still releases EVERYTHING.
   H.key("ArrowLeft");
   IN.releaseAllInput();                              add("9r releaseAllInput clears every held source", steer() === 0);
   touch("touchstart", 7, 90);                        add("9s ...and input works normally after it", steer() === -1);
   IN.releaseAllInput();
-  // End to end: the measured reversal (3 px back) no longer depends on the overlap.
+  // End to end: a two-thumb reversal costs only its overlap (both held = hold
+  // the line), and the car snaps out of it — no slow ease-in from rest after.
   fresh(15); quietRoad();
   const t = [];
   for (const overlap of [0, 150]) {
@@ -276,7 +277,8 @@ if (sections.includes("9")) {
     touch("touchend", 11, 90); touch("touchend", 12, 290);
     t.push(Math.round(f * 16.67));
   }
-  add("9t reversal takes the same time with a 150 ms thumb overlap as with none", t[0] === t[1] && t[0] <= 67, `${t[0]} ms vs ${t[1]} ms`);
+  add("9t a clean reversal is quick, and a 150 ms thumb overlap costs only about the overlap",
+    t[0] <= 67 && t[1] <= 150 + 50, `${t[0]} ms clean, ${t[1]} ms with the overlap`);
 }
 
 // ═══ a. YOU HEAR WHICH SIDE — stereo-panned directional one-shots ═══════════

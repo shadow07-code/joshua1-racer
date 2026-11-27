@@ -77,7 +77,7 @@ function drive(sys, car, secs, player = null) {
 // ══ B. THE INDICATOR TRACKS THE CHANGE ═══════════════════════════════════════
 {
   const { sys, car } = road(2, -1, { rate: 8, signal: 0.3 });
-  const amber = (z) => { let lit = false; for (const t of [0, 280]) { CLOCK = t; REC = []; traffic.drawTraffic(ctx, sys, map, z, 0); if (REC.some((r) => r.c === PALETTE[5])) lit = true; } return lit; };
+  const amber = (z) => { let lit = false; for (const t of [0, 280]) { CLOCK = t; REC = []; traffic.drawTraffic(ctx, sys, map, z, 0); if (REC.some((r) => r.c === PALETTE[traffic.SIGNAL_IDX])) lit = true; } return lit; };
   let pz = car.z - 40;
   const step = (n) => { for (let i = 0; i < n; i++) { pz += SPEED * dt; traffic.updateTraffic(sys, dt, pz, map, {}, 0, false); } };
   const during = [];

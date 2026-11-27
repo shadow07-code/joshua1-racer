@@ -158,6 +158,14 @@ export const RACE = {
   // is ONLY a speed boost: a crash still costs a life, and puts it out.
   nitroDuration: 4,
   nitroAccel: 9,
+  // Two ways to spend it. HOLD BOTH SIDES burns the tank at any level (a full
+  // one lasts `nitroHoldSeconds`) at PHYS.boostFactor, after a short
+  // `nitroHoldDelay` so a quick two-thumb reversal can't blip it. A FULL tank
+  // can instead go in one tap (the NITRO button): the FULL BLAST, harder —
+  // `blastFactor` for `nitroDuration` s. Waiting for full is worth it.
+  nitroHoldDelay: 0.12,
+  nitroHoldSeconds: 4,
+  blastFactor: 1.22,
   nitroPerNearMiss: 0.14,   // bar per close pass (x up to 1.5 for a tight one)
   nitroDraftRate: 0.22,     // bar per second in a full-strength slipstream
   // SLIPSTREAM (tailgating): tucked in within `draftRange` m behind a racer and
@@ -170,13 +178,42 @@ export const RACE = {
   aiNitroTrickle: 0.02,     // a rival's bar also fills slowly on its own (/s)...
   aiNitroPerPass: 0.06,     // ...and from each close pass through traffic
   aiBrake: 18,              // m/s^2 a boxed-in rival backs off at
-  // PAINT-TRADING between racers (resolveBumps): never a crash, never a life.
-  bumpCooldown: 0.25,       // s before the same car can bump again
+  // CONTACT between racers (resolveBumps): solid cars, paint-trading — never a
+  // crash, never a life. Overlap is resolved every frame; these are the impact.
+  bumpGrind: 0.3,           // s between impacts while two cars keep grinding together
+  bumpGlancePx: 2.5,        // side overlap up to this always slides sideways (a close pass)
+  aiShovedSteer: 0.5,       // a shoved rival steers back at this fraction of its rate
+  bumpKeepPx: 1.5,          // cars this close (px side / m nose-to-tail) are still "in contact"
+  bumpKeepM: 0.6,
   bumpRearScrub: 0.06,      // rear-ender: the car behind drops to the front car's speed, less this
   bumpPunt: 0.6,            // m/s the car in front is punted
-  bumpShovePx: 6,           // side contact: each car shoved this far apart
+  bumpShovePx: 4,           // side contact: each car knocked this much further apart
   bumpSideScrub: 0.02,      // ...losing this fraction of its speed
   firstTrafficZ: 170,       // traffic starts this far up the road, so the launch is clean
+  // PACK RACING (racers.js): a rival well behind you pushes on (up to
+  // +bandBehind of its pace, `bandRange` m past `bandBehindFrom` m back) and one
+  // well ahead eases off (up to -bandAhead past `bandAheadFrom` m) — a few %, so
+  // the race keeps coming back to you instead of stringing out into a time trial.
+  bandBehindFrom: 30,
+  bandAheadFrom: 50,
+  bandRange: 200,
+  bandBehind: 0.12,
+  bandAhead: 0.07,
+  // TRAFFIC RHYTHM in a race: rows every `raceRowGap` m (closer on busier races),
+  // filled with probability raceKeep[0] + raceKeep[1] x the race's traffic; the
+  // road gets busier toward the line (density raceDensityStart -> End: more
+  // squeeze rows, fewer open lanes; rows up to 25% closer) and breathes in
+  // surges and lulls (densityWaveAmp/Period).
+  raceRowGap: 64,
+  raceKeep: [0.55, 0.45],
+  raceDensityStart: 1.2,
+  raceDensityEnd: 1.65,
+  // Racing feedback.
+  placeCalloutCool: 0.6,    // s between "P3!" callouts
+  takedownWindow: 1.5,      // s after you touched a rival that its traffic crash is YOUR takedown
+  takedownNitro: 0.35,      // tank a takedown is worth
+  finalCallM: 1000,         // "FINAL KM!" this far from the line
+  markerRange: 90,          // a rival this far behind (and off screen) gets a marker
   finishCoast: 2.2,         // s of driving on past the line before the results
   biomeLenM: 3000,          // a zone change every 3 km
   // Tension/release pacing: traffic spacing breathes ±densityWaveAmp around the

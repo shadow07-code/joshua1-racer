@@ -5,8 +5,9 @@
 // (how far ahead it reads traffic, how quickly it reacts, how often it misjudges
 // a gap). They change lanes to get round traffic and slower racers, sit in each
 // other's slipstream, fill and fire nitro, and crash into traffic when they get
-// it wrong. Contact BETWEEN racers (you included) is paint-trading, never a
-// crash: the cars shove apart and lose a little speed (resolveBumps).
+// it wrong. Racers (you included) are SOLID to each other; contact between them
+// is paint-trading, never a crash: they shove apart and lose a little speed
+// (resolveBumps).
 //
 // Traffic only exists in a window around YOUR car (it spawns ~220 m ahead of you
 // and is culled 50 m behind), so a rival outside that window races an empty
@@ -47,7 +48,6 @@ export function makeRacer({ id, name, carId, sprite, swatch, z, lane, halfRoad, 
     draft: 0,                        // slipstream strength this frame, 0..1
     invuln: 0,                       // after a crash: ghosts through traffic, blinks
     knock: 0,                        // lateral shove still to play out (px)
-    bumpCool: 0,
     crashes: 0,
     nmSeen: new WeakSet(),           // traffic it has already scored a near miss off
     finished: false, finishTime: 0,
@@ -139,16 +139,16 @@ export function updateRacers(racers, dt, env) {
       r.think = 0.12 + (1 - r.skill) * 0.25 + Math.random() * 0.06;
       decide(r, env, all);
     }
-    // A shove (contact) plays out first; only then does it steer back to its line.
+    // A shove (contact) plays out while it fights back toward its line at
+    // reduced steer — so leaning on a rival is a contest, not a bulldozing.
     const tx = laneX(r.lane, half);
-    const steer = 70 * (0.85 + 0.3 * r.skill) * dt;
-    if (r.knock) { /* riding out the shove */ }
-    else if (Math.abs(tx - r.x) <= steer) r.x = tx;
+    const steer = 70 * (0.85 + 0.3 * r.skill) * dt * (r.knock ? RACE.aiShovedSteer : 1);
+    if (Math.abs(tx - r.x) <= steer) r.x = tx;
     else r.x += Math.sign(tx - r.x) * steer;
     if (r.knock) {
       const step = r.knock * Math.min(1, dt * 12);
       r.x += step; r.knock -= step;
-      if (Math.abs(r.knock) < 0.05) r.knock = 0;
+      if (Math.abs(r.knock) < 0.3) r.knock = 0;
     }
     r.x = Math.max(-(half - HALF_X), Math.min(half - HALF_X, r.x));
 
@@ -167,16 +167,18 @@ export function updateRacers(racers, dt, env) {
 
     // ── Speed ──
     const gap = r.z - env.player.z;
-    // Catch-up, only while out of sight: ease off well ahead, push well behind.
-    const band = gap > 60 ? 1 - 0.03 * clamp01((gap - 60) / 240)
-               : gap < -40 ? 1 + 0.03 * clamp01((-gap - 40) / 240) : 1;
+    // PACK RACING: well behind you it pushes on, well ahead it eases off, by a
+    // few % growing with the distance — the race keeps coming back to you.
+    const band = gap > RACE.bandAheadFrom ? 1 - RACE.bandAhead * clamp01((gap - RACE.bandAheadFrom) / RACE.bandRange)
+               : gap < -RACE.bandBehindFrom ? 1 + RACE.bandBehind * clamp01((-gap - RACE.bandBehindFrom) / RACE.bandRange) : 1;
     // Out of your sight (beyond the top of the screen or below the bottom) the
     // race is simulated abstractly: traffic only exists in a window round YOUR
     // car, so a rival far ahead would meet it spawning right in front of it. It
     // still steers round whatever traffic there is, but it can't crash into it;
-    // a small penalty and the odd incident stand in for the weaving.
+    // a small penalty and (up the road, where your traffic will be) the odd
+    // incident stand in for the weaving.
     const unseen = gap > 110 || gap < -45;
-    if (unseen && Math.random() < dt * 0.012 * (1.25 - r.skill)) r.speed *= 0.6;
+    if (unseen && gap > 0 && Math.random() < dt * 0.012 * (1.25 - r.skill)) r.speed *= 0.6;
     let top = PHYS.maxSpeed * r.pace * band * (unseen ? 0.985 : 1);
     top *= 1 + RACE.draftSpeedBonus * r.draft;
     if (r.boost > 0) top *= PHYS.boostFactor;
@@ -211,40 +213,73 @@ export function updateRacers(racers, dt, env) {
         if (env.onCrash) env.onCrash(r, hit);
       }
     }
-    if (r.bumpCool > 0) r.bumpCool = Math.max(0, r.bumpCool - dt);
   }
 }
 
-// PAINT-TRADING between racers (you included). Overlapping boxes are pushed
-// apart: mostly-behind contact is a rear-end (the car behind is checked down to
-// the speed of the one in front and scrubbed a little more, the one in front
-// gets a small punt); mostly-beside contact shoves both sideways. Nobody loses a
-// life. The player is shoved through `bounce` (its eased spring), an AI through
-// `knock`. onBump(a, b, kind) reports each contact once per cooldown.
-export function resolveBumps(all, onBump) {
+// Racers are SOLID, you included: two cars never overlap. Every frame, any pair
+// whose boxes overlap is pushed apart along the axis they meet on:
+//  - nose to tail, the car behind is held behind the one in front and can't be
+//    faster than it (it has to steer round). Your own z is never moved (the
+//    camera rides it): when you are the car behind, the one in front is pushed.
+//  - side by side, both slide apart; a car pinned on the fence hands its share
+//    of the push to the other. A glancing touch (only a sliver of side overlap)
+//    always resolves sideways, so a close pass slides by instead of snagging.
+// The IMPACT is paint-trading, never a crash and never a life: sparks, the thud,
+// a little speed lost, a punt or a shove, once when two cars first touch and
+// again every `bumpGrind` s while they keep grinding together. onBump(a, b,
+// kind) reports each one ("rear", "side" or "grind"). `halfRoad` keeps a push
+// on the tarmac; `dt` paces the grind.
+const contacts = new WeakMap();   // car -> Map(other car -> s until its next impact)
+export function resolveBumps(all, onBump, halfRoad = Infinity, dt = 1 / 60) {
+  const lim = halfRoad - HALF_X;
+  const onRoad = (x) => Math.max(-lim, Math.min(lim, x));
   for (let i = 0; i < all.length; i++) {
+    const a = all[i];
+    let touching = contacts.get(a);
+    if (!touching) contacts.set(a, (touching = new Map()));
     for (let j = i + 1; j < all.length; j++) {
-      const a = all[i], b = all[j];
+      const b = all[j];
       const dx = b.x - a.x, dz = b.z - a.z;
       const ox = 2 * HALF_X - Math.abs(dx), oz = 2 * HALF_Z - Math.abs(dz);
-      if (ox <= 0 || oz <= 0) continue;
-      if (a.bumpCool > 0 || b.bumpCool > 0) continue;
-      a.bumpCool = b.bumpCool = RACE.bumpCooldown;
-      if (oz / (2 * HALF_Z) < ox / (2 * HALF_X)) {
-        // Rear-end: separate along the road.
+      // Still pressed together (a hair apart after last frame's push) counts as
+      // the SAME contact, so leaning on a car grinds at the bumpGrind pace
+      // instead of every frame registering as a fresh hit.
+      if (ox <= -RACE.bumpKeepPx || oz <= -RACE.bumpKeepM) { touching.delete(b); continue; }
+      if (ox <= 0 || oz <= 0) {
+        if (touching.has(b)) touching.set(b, touching.get(b) - dt);
+        continue;
+      }
+      const wait = touching.get(b);
+      const fresh = wait === undefined;
+      const left = fresh ? 0 : wait - dt;
+      const impact = left <= 0;
+      touching.set(b, impact ? RACE.bumpGrind : left);
+      const sideways = ox <= RACE.bumpGlancePx || oz / (2 * HALF_Z) >= ox / (2 * HALF_X);
+      if (!sideways) {
         const rear = dz > 0 ? a : b, front = dz > 0 ? b : a;
-        rear.speed = Math.max(0, Math.min(rear.speed, front.speed) * (1 - RACE.bumpRearScrub));
-        front.speed += RACE.bumpPunt;
-        rear.z = front.z - 2 * HALF_Z - 0.2;
-        onBump && onBump(rear, front, "rear");
+        if (rear.isPlayer) front.z = rear.z + 2 * HALF_Z;
+        else rear.z = front.z - 2 * HALF_Z;
+        if (impact) {
+          rear.speed = Math.max(0, rear.speed * (1 - RACE.bumpRearScrub));
+          front.speed += RACE.bumpPunt;
+          onBump && onBump(rear, front, fresh ? "rear" : "grind");
+        }
+        rear.speed = Math.min(rear.speed, front.speed);       // it can't drive through
       } else {
-        // Side by side: shove apart.
-        const dir = dx >= 0 ? 1 : -1;               // b is to the right of a
-        shove(a, -dir * RACE.bumpShovePx);
-        shove(b, dir * RACE.bumpShovePx);
-        a.speed *= 1 - RACE.bumpSideScrub;
-        b.speed *= 1 - RACE.bumpSideScrub;
-        onBump && onBump(a, b, "side");
+        const dir = dx >= 0 ? 1 : -1;                         // b is to the right of a
+        const want = ox + 0.01;
+        const ax = onRoad(a.x - dir * want / 2);
+        const movedA = Math.abs(ax - a.x);
+        a.x = ax;
+        b.x = onRoad(b.x + dir * (want - movedA));
+        if (Math.abs(b.x - a.x) < 2 * HALF_X) a.x = onRoad(b.x - dir * (2 * HALF_X + 0.01));   // b was pinned
+        if (impact) {
+          shove(a, -dir * RACE.bumpShovePx);
+          shove(b, dir * RACE.bumpShovePx);
+          a.speed *= 1 - RACE.bumpSideScrub;
+          b.speed *= 1 - RACE.bumpSideScrub;
+          onBump && onBump(a, b, fresh ? "side" : "grind");
+        }
       }
     }
   }

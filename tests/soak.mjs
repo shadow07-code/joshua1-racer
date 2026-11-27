@@ -21,8 +21,9 @@ const { MAPS } = await imp("src/maps.js");
 
 const map = MAPS.city, dt = 1 / 60, half = map.roadHalfWidth;
 const race = RACES[RACES.length - 1];                   // the hardest: densest traffic, sharpest rivals
-const T = traffic.makeTrafficSystem({ rowGapZ: SPAWN.trafficRowGapCity / (0.6 + 0.4 * race.traffic) });
-T.keep = 0.45 + 0.5 * race.traffic;
+const T = traffic.makeTrafficSystem({ rowGapZ: RACE.raceRowGap / (0.6 + 0.4 * race.traffic) });
+T.keep = RACE.raceKeep[0] + RACE.raceKeep[1] * race.traffic;
+T.densityMul = RACE.raceDensityEnd;                     // the busiest it gets
 T.nextRowZ = RACE.firstTrafficZ;
 const S = scenery.makeScenerySystem();
 const P = player.makePlayer();                          // a stand-in: steady top speed, invulnerable
@@ -52,7 +53,7 @@ for (let i = 0; i < MINUTES * 60 * 60; i++) {
   P.speed = PHYS.maxSpeed; P.z += P.speed * dt;
   traffic.updateTraffic(T, dt, P.z, map, { playerX: P.x }, 0, false);
   racers.updateRacers(field, dt, { t, traffic: T, map, player: P, raceLen: 1e9, onCrash: () => crashes++ });
-  racers.resolveBumps([P, ...field], () => bumps++);
+  racers.resolveBumps([P, ...field], () => bumps++, half, dt);
   P.x = 0; P.bounce = 0;                                // the stand-in holds its line
   scenery.updateScenery(S, P.z, map, dt, SPAWN.sceneryPerMeter, 1);
 
@@ -82,7 +83,7 @@ add("scenery list plateaus (no leak)", endS <= midS * 2 + 10, `mid ${midS} end $
 add("no NaN/Infinity anywhere in system state", nanHits.length === 0, nanHits.join(" | "));
 add("rivals never leave the tarmac", offRoad === 0, `${offRoad} frames`);
 add("rivals never exceed a boosted, slipstreamed top speed",
-  peak.speed <= PHYS.maxSpeed * race.pace[1] * 1.03 * PHYS.boostFactor * (1 + RACE.draftSpeedBonus) + RACE.bumpPunt + 1e-6, peak.speed.toFixed(2));
+  peak.speed <= PHYS.maxSpeed * race.pace[1] * (1 + RACE.bandBehind) * PHYS.boostFactor * (1 + RACE.draftSpeedBonus) + RACE.bumpPunt + 1e-6, peak.speed.toFixed(2));
 add("the pack never runs off from you (catch-up works)", peak.spread < 900, `${peak.spread.toFixed(0)} m`);
 add("ten minutes of racing still has contact and incidents in it", bumps > 0 && crashes > 0, `bumps ${bumps}, crashes ${crashes}`);
 

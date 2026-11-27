@@ -17,7 +17,7 @@ import {
   initAudio, resumeAudio, suspendAudio, startMusic, stopMusic, setMusicIntensity, setMusicTempoFactor,
   playFlourish, tapeStopMusic, engineWindDown,
   startEngine, setEngine, stopEngine, setEngineNitro, setEngineStrain, getEngineStyle, setEngineStyle,
-  sfxAccelAccent, sfxPickup, sfxCrash, sfxBump, sfxCombo,
+  sfxAccelAccent, sfxPickup, sfxCrash, sfxBump, sfxCombo, sfxComboTier, sfxChainBank,
   sfxWhoosh, sfxPerfect, sfxHeartbeat, sfxLightsOn,
   sfxNitroCharge, sfxNitroReady, sfxNitrous,
   sfxMenuMove, sfxMenuSelect, sfxCountdownBeep,
@@ -25,7 +25,7 @@ import {
   getMusicTrack, setMusicTrack,
 } from "./audio.js";
 import {
-  BIOMES, drawRoad, drawRoadLine, drawDistanceHaze, drawNightShade, dayNight, project, sunShadow,
+  BIOMES, drawRoad, drawRoadLine, drawDistanceHaze, drawNightShade, dayNight, project, sunShadow, distToY,
 } from "./road.js";
 import {
   makePlayer, updatePlayer, drawPlayer, drawPlayerLights, beamAnchor, playerBox, applyCollisionLoss, drawNitroFlames,
@@ -43,7 +43,7 @@ import {
   drawTitleScreen, drawPaused, drawCountdown, drawTutorialOverlay, drawSteerHints, drawShieldMsg,
   drawCrashImpact, drawCrashFlash, drawPerfect, drawLastLifePulse,
   drawBiomeBanner, drawZoneFlash, drawWreckFade,
-  drawRaceHud, drawBumpSparks, drawRaceResults, placeWord,
+  drawRaceHud, drawBumpSparks, drawRaceResults, placeWord, drawRivalMarkers, MARKER_Y,
 } from "./hud.js";
 import { registerServiceWorker, initInstallBanner, initInstallButton, initInstallSplash, setInstallButtonVisible } from "./pwa.js";
 import {
@@ -77,6 +77,10 @@ const STATES = {
 
 // First-run steering tutorial — shown once, then remembered.
 const TUTORIAL_KEY = "joshua1.tutorialSeen";
+// The HOLD BOTH SIDES nitro tip shows until the player has used the gesture once.
+const HOLD_TIP_KEY = "joshua1.tip.nitroHold";
+function holdTipDone() { try { return localStorage.getItem(HOLD_TIP_KEY) === "1"; } catch { return true; } }
+function markHoldTipDone() { try { localStorage.setItem(HOLD_TIP_KEY, "1"); } catch {} }
 let _tutorialSeen = false;
 function hasSeenTutorial() {
   if (_tutorialSeen) return true;
@@ -357,7 +361,11 @@ window.addEventListener("focus", () => resumeAudio());
 function makeField(race, map) {
   const mine = getSelectedId();
   const liveries = CARS.filter((c) => !c.sprite && c.id !== mine);   // the Ferrari paint jobs
-  const slots = [{ lane: 1, z: 10 }, { lane: 2, z: 10 }, { lane: 3, z: 10 }, { lane: 1, z: 0 }, { lane: 3, z: 0 }];
+  // A staggered grid, slowest at the back: you start last in lane 2 with a clear
+  // lane to launch into (the cars are solid — a car right in front of you would
+  // box you in off the line), the two slowest rivals diagonally ahead, the three
+  // quickest on the front row with the very quickest up your lane, 24 m away.
+  const slots = [{ lane: 1, z: 12 }, { lane: 3, z: 12 }, { lane: 0, z: 24 }, { lane: 4, z: 24 }, { lane: 2, z: 24 }];
   const n = Math.min(RACE.rivals, slots.length);
   const field = [];
   for (let i = 0; i < n; i++) {
@@ -381,10 +389,12 @@ function newRaceSetup() {
   g.player = makePlayer();
   g.player.name = (g.playerName || "PLAYER1").slice(0, 10);
   g.player.swatch = (CARS.find((c) => c.id === getSelectedId()) || CARS[0]).swatch;
-  // LIGHT TRAFFIC: rows further apart and only partly filled, per the race.
+  // TRAFFIC: rows spaced and partly filled per the race (updateRace then makes
+  // it busier toward the line and breathe in surges and lulls).
   const tr = g.race.traffic;
-  g.traffic = makeTrafficSystem({ rowGapZ: SPAWN.trafficRowGapCity / (0.6 + 0.4 * tr) });
-  g.traffic.keep = 0.45 + 0.5 * tr;
+  g.trafficGap0 = RACE.raceRowGap / (0.6 + 0.4 * tr);
+  g.traffic = makeTrafficSystem({ rowGapZ: g.trafficGap0 });
+  g.traffic.keep = RACE.raceKeep[0] + RACE.raceKeep[1] * tr;
   g.traffic.nextRowZ = RACE.firstTrafficZ;              // a clean launch off the grid
   g.racers = makeField(g.race, g.map);
   g.order = standings([g.player, ...g.racers]);
@@ -405,6 +415,15 @@ function newRaceSetup() {
   g.nitroFlash = 0;
   g.unleashFlash = 0;
   g.nitrosUsed = 0;
+  g.lastPlace = 0;       // last frame's place (callouts on a gain)
+  g.placeCool = 0;
+  g.placeFlash = 0;      // the HUD place flashes after a change...
+  g.placeUp = false;     // ...green for a gain, red for a loss
+  g.takedowns = 0;
+  g.finalCalled = false;
+  g.bothT = 0;           // how long both sides have been held
+  g.holdOn = false;      // a both-sides nitro burn is running
+  g.holdTip = !holdTipDone();
   g.bumpFx = [];
   g.biomeBannerTimer = 0;
   g.biomeFlash = 0;
@@ -438,10 +457,14 @@ function setBiomeAt(z) {
   }
 }
 
-function callout(msg, secs, gold = false) {
+// One callout at a time. A low-priority one (a place gained, prio 0) never
+// covers a more important one still on screen (FULL TANK!, TAKEDOWN!...).
+function callout(msg, secs, gold = false, prio = 1) {
+  if (g.shieldMsgTimer > 0 && prio < (g.msgPrio || 0)) return;
   g.shieldMsg = msg;
   g.shieldMsgTimer = secs;
   g.msgGold = gold;
+  g.msgPrio = prio;
 }
 
 // ── NITRO ─────────────────────────────────────────────────────────────────────
@@ -452,10 +475,17 @@ function addNitro(v) {
   const p = g.player;
   if (p.boost > 0 || g.finished || p.nitro >= 1) return;
   p.nitro = Math.min(1, p.nitro + v);
-  if (p.nitro >= 1) { callout("NITRO READY!", 1.4); sfxNitroReady(); }
+  if (p.nitro >= 1) { callout("FULL TANK!", 1.4); sfxNitroReady(); }
+  // First time there's something in the tank (until they've used it once):
+  // tell them how to spend it.
+  else if (g.holdTip && p.nitro >= 0.3 && !p.nitroHold) {
+    g.holdTip = false;
+    callout("HOLD BOTH: NITRO", 2.2);
+  }
 }
-// The player taps to FIRE a full bar: the car surges to PHYS.boostFactor x top
-// speed for RACE.nitroDuration seconds. It is ONLY a speed boost — a crash during
+// FULL BLAST: a full tank fired in one tap (the NITRO button, or Enter): the car
+// surges to RACE.blastFactor x top speed for RACE.nitroDuration seconds — harder
+// than burning it by holding both sides. It is ONLY a speed boost — a crash during
 // it is a crash like any other, and puts it out. Spectacle within the dizzy
 // rule: an 80 ms hit-stop beat, a one-shot dither flash + the thick edge frame,
 // and the engine's nitrous snarl.
@@ -463,14 +493,35 @@ function fireNitro() {
   const p = g.player;
   p.nitro = 0;
   p.boost = RACE.nitroDuration;
+  p.blast = true;
+  p.nitroHold = false;
   g.nitroOn = true;
   g.nitrosUsed += 1;
   g.nitroFlash = 0.18;
   g.unleashFlash = 0.25;
   g.hitStop = Math.max(g.hitStop, 0.08);
-  callout("NITRO!", 1.2);
+  callout("FULL BLAST!", 1.2);
   sfxNitrous();
   setEngineNitro(true);
+}
+
+// HOLD BOTH SIDES: burn the tank, any amount, while two thumbs stay down (after
+// RACE.nitroHoldDelay, so a reversal's overlap can't blip it). Not during a full
+// blast, and never past the line.
+function updateNitroHold(dt, input) {
+  const p = g.player;
+  g.bothT = input.both ? g.bothT + dt : 0;
+  const hold = g.bothT >= RACE.nitroHoldDelay && p.boost <= 0 && p.nitro > 0 && !g.finished;
+  if (hold) {
+    p.nitro = Math.max(0, p.nitro - dt / RACE.nitroHoldSeconds);
+    if (!g.holdOn) {
+      g.holdOn = true;
+      g.nitrosUsed += 1;
+      sfxNitroCharge(2);
+      if (g.holdTip || !holdTipDone()) { g.holdTip = false; markHoldTipDone(); }
+    }
+  } else g.holdOn = false;
+  p.nitroHold = hold;
 }
 
 // Stereo position of something at lateral x on the road, relative to the car
@@ -501,8 +552,12 @@ function onNearMiss(tightness, daylight = 99, side = 0) {
 }
 
 // Paint-trading between racers: sparks where they touched; the thud when it's you.
+// A rival you touch is marked: if it hits traffic in the next moments, that's
+// YOUR takedown (rivalCrashed).
 function onBump(a, b) {
   const p = g.player;
+  if (a === p) b.youHitAt = g.raceTime;
+  else if (b === p) a.youHitAt = g.raceTime;
   const mid = { z: (a.z + b.z) / 2, x: (a.x + b.x) / 2 };
   const s = project(g.map, p.z, p.x, mid);
   if (s && s.sy > 9 && s.sy < H - 22) {
@@ -511,11 +566,19 @@ function onBump(a, b) {
   }
   if (a === p || b === p) sfxBump(panFor((a === p ? b : a).x));
 }
-// A rival ran into traffic: you see (and hear) it when it happens in view.
+// A rival ran into traffic: you see (and hear) it when it happens in view. If
+// you'd just shoved it, it's a TAKEDOWN: a callout, a chime and a slug of nitro.
 function rivalCrashed(r) {
   if (Math.abs(r.z - g.player.z) < 100) {
     onBump(r, r);
     sfxBump(panFor(r.x));
+  }
+  if (!g.finished && g.raceTime - (r.youHitAt ?? -99) < RACE.takedownWindow) {
+    r.youHitAt = -99;
+    g.takedowns += 1;
+    callout("TAKEDOWN!", 1.4, true);
+    sfxChainBank(4);
+    addNitro(RACE.takedownNitro);
   }
 }
 
@@ -536,6 +599,8 @@ function takeHit() {
   g.chain = 0; g.chainTimer = 0;
   g.player.nitro = 0;                   // a crash costs your nitro...
   g.player.boost = 0;                   // ...and puts out a running boost
+  g.player.blast = false;
+  g.player.nitroHold = false;
   // RECOVERY BEAT: the next couple of spawned rows open up, starting at the
   // horizon, so one crash doesn't chain straight into the next.
   if (g.traffic) {
@@ -591,6 +656,8 @@ function crossLine() {
   callout(g.place === 1 ? "YOU WIN!" : placeWord(g.place) + " PLACE", RACE.finishCoast, g.place <= 3);
   if (g.place <= 3) playFlourish(); else sfxMenuSelect();
   p.boost = 0;
+  p.blast = false;
+  p.nitroHold = false;
   if (g.nitroOn) { g.nitroOn = false; setEngineNitro(false); }
 }
 
@@ -794,6 +861,12 @@ function updateRace(dt) {
   g.raceTime += dt;
   const p = g.player;
   const field = [p, ...g.racers];
+  updateNitroHold(dt, input);
+  // TRAFFIC RHYTHM: busier toward the line, breathing in surges and lulls.
+  const prog = Math.min(1, p.z / g.race.length);
+  g.traffic.densityMul = RACE.raceDensityStart + (RACE.raceDensityEnd - RACE.raceDensityStart) * prog;
+  const wave = Math.sin((g.raceTime / RACE.densityWavePeriod) * Math.PI * 2);
+  g.traffic.rowGapZ = g.trafficGap0 * (1 - RACE.densityWaveAmp * wave) / (1 + 0.25 * prog);
 
   // ── You ── tucked into a rival's slipstream, you go a little faster and the
   // nitro bar fills.
@@ -809,10 +882,11 @@ function updateRace(dt) {
   // ── Traffic, then the rivals, then contact between racers ──
   updateTraffic(g.traffic, dt, p.z, g.map, { playerX: p.x, onNearMiss }, 0, false);
   updateRacers(g.racers, dt, raceEnv());
-  resolveBumps(field, onBump);
+  resolveBumps(field, onBump, g.map.roadHalfWidth, dt);
 
-  // A boost burned out (or a crash put it out): the engine drops its snarl.
-  if (g.nitroOn && p.boost <= 0) { g.nitroOn = false; setEngineNitro(false); }
+  // The engine snarls while nitro burns (a blast or a hold) and drops it after.
+  const burning = p.boost > 0 || p.nitroHold;
+  if (burning !== g.nitroOn) { g.nitroOn = burning; setEngineNitro(burning); }
   if (g.chainTimer > 0) { g.chainTimer -= dt; if (g.chainTimer <= 0) g.chain = 0; }
   decayFx(dt);
   if (g.hitStopCool > 0) g.hitStopCool = Math.max(0, g.hitStopCool - dt);
@@ -857,6 +931,24 @@ function updateRace(dt) {
   // ── The running order, and the line ──
   g.order = standings(field);
   g.place = g.order.indexOf(p) + 1;
+  // A place gained gets its own callout and chime (higher the better the
+  // place); any change flashes the HUD's place, green up, red down.
+  if (g.lastPlace && g.place !== g.lastPlace && !g.finished) {
+    g.placeUp = g.place < g.lastPlace;
+    g.placeFlash = 0.6;
+    if (g.placeUp && g.placeCool <= 0) {
+      callout("P" + g.place + "!", 1.0, g.place <= 3, 0);
+      sfxComboTier(8 - g.place);
+      g.placeCool = RACE.placeCalloutCool;
+    }
+  }
+  g.lastPlace = g.place;
+  // The last kilometre: called, and the music lifts.
+  if (!g.finalCalled && !g.finished && g.race.length - p.z <= RACE.finalCallM) {
+    g.finalCalled = true;
+    callout("FINAL KM!", 1.6, true);
+    setMusicIntensity(2);
+  }
   if (!g.finished && p.z >= g.race.length) crossLine();
   if (g.finished) {
     g.finishCoast -= dt;
@@ -868,6 +960,8 @@ function updateRace(dt) {
 // shared by the race and the wreck (whose world runs in slow motion).
 function decayFx(dt) {
   if (g.shieldMsgTimer > 0) g.shieldMsgTimer = Math.max(0, g.shieldMsgTimer - dt);
+  if (g.placeCool > 0) g.placeCool = Math.max(0, g.placeCool - dt);
+  if (g.placeFlash > 0) g.placeFlash = Math.max(0, g.placeFlash - dt);
   if (g.nitroFlash > 0) g.nitroFlash = Math.max(0, g.nitroFlash - dt);
   if (g.unleashFlash > 0) g.unleashFlash = Math.max(0, g.unleashFlash - dt);
   if (g.crashFx > 0) g.crashFx = Math.max(0, g.crashFx - dt);
@@ -902,7 +996,7 @@ function drawWorld() {
   const ns = dayNight(g.raceTime);
   Object.assign(SUN, sunShadow(biome, ns));   // which way every vehicle's shadow falls
   drawRoad(ctx, g.map, p.z, p.speed, biome);
-  drawRoadLine(ctx, g.map, p.z, 16, "start");
+  drawRoadLine(ctx, g.map, p.z, 31, "start");    // just ahead of the front row (24 m)
   drawRoadLine(ctx, g.map, p.z, g.race.length, "finish");
   drawScenery(ctx, g.scenery, g.map, p.z);
   drawSmoke(ctx, g.map, p.z, p.x, p);
@@ -916,6 +1010,20 @@ function drawWorld() {
   drawRacerLights(ctx, g.racers, g.map, p.z, p.x, ns.on && ns.dark > 0.2);
   drawPlayer(ctx, p, g.map);
   drawPlayerLights(ctx, p, g.map, ns);
+}
+
+// Rivals closing from behind that you can't see yet (their car's nose is still
+// below the bottom of the play area): one marker each, at its line.
+function rivalMarks() {
+  const p = g.player, out = [];
+  if (g.finished) return out;
+  for (const r of g.racers) {
+    const dz = r.z - p.z;
+    if (dz >= 0 || dz < -RACE.markerRange) continue;
+    if (distToY(dz) - 8 < MARKER_Y) continue;          // its nose is on screen already
+    out.push({ sx: W / 2 + g.map.biasX + r.x, swatch: r.swatch, near: 1 + dz / RACE.markerRange });
+  }
+  return out;
 }
 
 function hudData() {
@@ -934,6 +1042,8 @@ function hudData() {
     time: g.finished ? p.finishTime : g.raceTime,
     speed: p.speed, lives: p.lives,
     nitro: p.nitro, boostFrac: p.boost / RACE.nitroDuration, ready: nitroReady(), draft: p.draft || 0,
+    holding: !!p.nitroHold, blast: !!p.blast,
+    placeFlash: g.placeFlash || 0, placeUp: !!g.placeUp,
     field: g.order.map((r) => ({ p: r.z / L, swatch: r.swatch, isPlayer: !!r.isPlayer })),
   };
 }
@@ -1014,6 +1124,7 @@ function render() {
       rect(ctx, W - 3, 9, 3, H - 34, c);
     }
     for (const f of g.bumpFx) drawBumpSparks(ctx, f.age / 0.25, f.sx, f.sy);
+    drawRivalMarkers(ctx, rivalMarks());
     if (g.perfectTimer > 0) drawPerfect(ctx, g.perfectTimer, (W / 2 + g.map.biasX + g.player.x) | 0);
     if (g.biomeBannerTimer > 0) drawBiomeBanner(ctx, g.biomeName, g.biomeBannerTimer, true);
     if (g.shieldMsgTimer > 0) drawShieldMsg(ctx, g.shieldMsg, g.msgGold);

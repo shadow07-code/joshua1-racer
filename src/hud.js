@@ -316,11 +316,16 @@ export function drawTitleScreen(ctx, info) {
 
   // ── Control hints — two tight lines (was three; the screen needed the room) ──
   textCentered(ctx, "TAP SIDES OR ARROWS TO STEER", T_HINT1_Y, 1, 1);
-  textCentered(ctx, "NEAR MISSES + DRAFTING FILL NITRO", T_HINT2_Y, 5, 1);
+  // The second line alternates: how to fill the nitro, and how to spend it.
+  textCentered(ctx, Math.floor(t / 2600) % 2 === 0 ? "NEAR MISSES + DRAFTING FILL NITRO" : "HOLD BOTH SIDES TO USE NITRO",
+    T_HINT2_Y, 5, 1);
 }
 
+// The count sits in the open road ABOVE the grid, so the cars lined up beside
+// you stay in view.
+export const COUNTDOWN_CY = (H * 0.27) | 0;
 export function drawCountdown(ctx, label) {
-  const cy = (H / 2) | 0;
+  const cy = COUNTDOWN_CY;
   const go = label === "GO!";
   // Dark banner across the middle — world stays visible above and below.
   rect(ctx, 0, cy - 30, W, 60, 0);
@@ -385,7 +390,7 @@ function steerZoneRect() {
   return { top, h: Math.max(0, bottom - top), midX: (W / 2) | 0 };
 }
 
-export function drawSteerZones(ctx, { leftLit = true, rightLit = true, pulse = true, vis = 1, arrows = true } = {}) {
+export function drawSteerZones(ctx, { leftLit = true, rightLit = true, pulse = true, vis = 1, arrows = true, tint = true } = {}) {
   if (vis <= 0) return;
   const t = performance.now();
   if (vis < 0.4 && (Math.floor(t / 110) % 2 === 0)) return;   // blink out as it fades
@@ -397,21 +402,26 @@ export function drawSteerZones(ctx, { leftLit = true, rightLit = true, pulse = t
   const aw = 30, ah = 34;
 
   const paint = (x, w, dir, label) => {
-    ditherRect(ctx, x, top, w, h, 9, parity);     // orange checkerboard
-    rect(ctx, x, top, w, 1, 9);                    // bright top edge
+    if (tint) {
+      ditherRect(ctx, x, top, w, h, 9, parity);   // orange checkerboard
+      rect(ctx, x, top, w, 1, 9);                  // bright top edge
+    }
     if (arrows) {
       drawBigArrow(ctx, x + (w / 2 | 0), cyZone - 6, dir, aw, ah, arrowIdx, 0);
     }
   };
   if (leftLit) paint(0, midX, -1, "LEFT");
   if (rightLit) paint(midX, W - midX, +1, "RIGHT");
-  if (leftLit && rightLit) rect(ctx, midX, top, 1, h, 0);   // divider
+  if (leftLit && rightLit && tint) rect(ctx, midX, top, 1, h, 0);   // divider
 }
 
 // Per-race steering reminder (every race): both zones lit + pulsing, faded by
 // `vis` at race start. Bold orange, big arrows.
+// On the grid it's just the arrows (no orange tint), so the cars lined up
+// beside you stay in view — plus the one other control: nitro.
 export function drawSteerHints(ctx, vis = 1) {
-  drawSteerZones(ctx, { leftLit: true, rightLit: true, pulse: true, vis });
+  drawSteerZones(ctx, { leftLit: true, rightLit: true, pulse: true, vis, tint: false });
+  if (vis >= 0.4) labelCentered(ctx, "HOLD BOTH: NITRO", W / 2, COUNTDOWN_CY + 35, 13);
 }
 
 // First-run interactive tutorial overlay, drawn over a live road backdrop (the
@@ -624,7 +634,8 @@ export function drawRaceHud(ctx, d) {
   // ── Top strip: place, gap to the car ahead (or your lead), % complete ──
   rect(ctx, 0, 0, W, 9, 0);
   rect(ctx, 0, 8, W, 1, 4);
-  text(ctx, "P" + d.place + "/" + d.total, 4, 2, d.place <= 3 ? 5 : 1);
+  const flashOn = d.placeFlash > 0 && Math.floor(t / 100) % 2 === 0;
+  text(ctx, "P" + d.place + "/" + d.total, 4, 2, flashOn ? (d.placeUp ? 17 : 6) : d.place <= 3 ? 5 : 1);
   if (d.gap != null && Number.isFinite(d.gap)) {
     const g = Math.min(9.9, Math.abs(d.gap)).toFixed(1);
     const s = d.lead ? "LEAD " + g : "GAP " + g;
@@ -687,6 +698,10 @@ export function drawRaceHud(ctx, d) {
   rect(ctx, bx, by, bw, 4, 23);
   if (d.boostFrac > 0) {
     rect(ctx, bx, by, Math.max(1, (bw * d.boostFrac) | 0), 4, Math.floor(t / 90) % 2 ? 16 : 13);
+    text(ctx, d.blast ? "BLAST" : "BOOST", 133, panelTop + 15, d.blast ? 1 : 13);
+  } else if (d.holding) {
+    // Both sides held: the tank drains as it burns.
+    rect(ctx, bx, by, Math.max(1, (bw * Math.max(0, Math.min(1, d.nitro))) | 0), 4, Math.floor(t / 90) % 2 ? 16 : 13);
     text(ctx, "BOOST", 133, panelTop + 15, 13);
   } else if (d.ready) {
     const hot = Math.floor(t / 110) % 2 === 0;
@@ -696,6 +711,25 @@ export function drawRaceHud(ctx, d) {
     rect(ctx, bx, by, (bw * Math.max(0, Math.min(1, d.nitro))) | 0, 4, 13);
     const drafting = d.draft > 0.2;
     text(ctx, drafting ? "DRAFT" : "NITRO", 133, panelTop + 15, drafting ? 13 : 5);
+  }
+}
+
+// A rival closing from BEHIND, still below the bottom of the screen: a small
+// chevron on the bottom edge at its line, in its colour, so a car about to
+// arrive never comes from nowhere. A white tip once it's close. Pinned to the
+// edge (no motion of its own beyond following the rival's line).
+// marks: [{ sx, swatch, near }] — near 0..1 (1 = right behind you).
+export const MARKER_Y = H - 22 - 5;          // the chevron's tip row, just above the panel
+export function drawRivalMarkers(ctx, marks) {
+  const y = MARKER_Y;
+  for (const m of marks) {
+    const x = Math.round(m.sx);
+    rect(ctx, x - 1, y - 1, 3, 1, 0);          // outline
+    rect(ctx, x - 2, y, 5, 1, 0);
+    rect(ctx, x - 3, y + 1, 7, 2, 0);
+    rect(ctx, x, y, 1, 1, m.near > 0.5 ? 1 : m.swatch);   // fill (white tip when close)
+    rect(ctx, x - 1, y + 1, 3, 1, m.swatch);
+    rect(ctx, x - 2, y + 2, 5, 1, m.swatch);
   }
 }
 

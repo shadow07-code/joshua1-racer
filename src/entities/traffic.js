@@ -11,6 +11,8 @@ import { drawSpriteNN, drawShadowNN, rect } from "../render.js";
 import { TRAFFIC_SKINS, ONCOMING_SKINS, oncomingSkin } from "../sprites.js";
 
 const LANES = 5;
+// Turn-signal colour: white (amber vanishes into a yellow car).
+export const SIGNAL_IDX = 1;
 
 // Drawn (and collision) half-sizes derived from the sprite size × its scale.
 function skinHalfX(skin) { return skin.w * skin.scale / 2; }
@@ -573,7 +575,8 @@ export function drawTraffic(ctx, sys, map, playerZ, playerX) {
       rect(ctx, bx + 1, by, 2, 2, 6);
       rect(ctx, bx + c.skin.w - 3, by, 2, 2, 6);
     }
-    // Turn-signal indicator — a bright amber corner light over the taillight on
+    // Turn-signal indicator — a bright WHITE corner light over the taillight on
+    // (white, not amber: amber disappears into a yellow car)
     // the side the car is merging toward, blinking through the lead-in AND the
     // drift itself. Per-car phase offset so the road never flashes in unison.
     // Anchored with the SAME rounding as the sprite blit so it pins exactly to
@@ -586,7 +589,7 @@ export function drawTraffic(ctx, sys, map, playerZ, playerX) {
                 : Math.sign(c.driftVx || 0);
       if (sig && Math.floor((tNow + (c.sigPhase || 0)) / 280) % 2 === 0) {
         const sx0 = Math.round(p.sx - hx), sy0 = Math.round(p.sy - hz);
-        rect(ctx, sx0 + (sig > 0 ? c.skin.w - 3 : 1), sy0 + c.skin.tailRow, 2, 2, 5);
+        rect(ctx, sx0 + (sig > 0 ? c.skin.w - 3 : 1), sy0 + c.skin.tailRow, 2, 2, SIGNAL_IDX);
       }
     }
   }

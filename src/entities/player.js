@@ -17,7 +17,10 @@ export function makePlayer() {
     z: 0,            // world distance traveled (meters) — 0 is your grid slot
     x: 0,            // lateral offset from road center (pixels)
     speed: 0,        // a race starts at a standstill on the grid
-    boost: 0,        // seconds of NITROUS BOOST remaining (speed only)
+    boost: 0,        // seconds of a FULL BLAST remaining (speed only)
+    blast: false,    // that boost is the full-tank blast (blastFactor)
+    nitroHold: false,// both sides held, burning the tank this frame (main.js)
+    _both: false,    // both sides were held last frame (steer-ease exit)
     nitro: 0,        // the nitro bar, 0..1 (fills from near misses + the slipstream)
     draft: 0,        // slipstream strength this frame, 0..1 (set by main.js)
     isPlayer: true,  // racers.js shoves you through `bounce`, a rival through `knock`
@@ -46,10 +49,13 @@ export function updatePlayer(p, dt, input, map, callbacks) {
   // curve); above the target (a boost just ended, a bump punted it) it eases
   // back down on drag rather than snapping.
   let target = PHYS.maxSpeed * (1 + RACE.draftSpeedBonus * (p.draft || 0));
-  const boosting = p.boost > 0;
-  if (boosting) {
-    target *= PHYS.boostFactor;
+  const boosting = p.boost > 0 || p.nitroHold;
+  if (p.boost > 0) {
+    target *= p.blast ? RACE.blastFactor : PHYS.boostFactor;
     p.boost = Math.max(0, p.boost - dt);
+    if (p.boost === 0) p.blast = false;
+  } else if (p.nitroHold) {
+    target *= PHYS.boostFactor;
   }
   if (p.speed < target) {
     p.speed = Math.min(target, p.speed + carAccel(p.speed, PHYS.maxSpeed, boosting) * dt);
@@ -79,7 +85,11 @@ export function updatePlayer(p, dt, input, map, callbacks) {
   // itself is unchanged; only the from-rest onset is gentled.
   const reversing = steer !== 0 && p.steerEased !== 0 && Math.sign(steer) !== Math.sign(p.steerEased);
   const releasing = Math.abs(steer) < Math.abs(p.steerEased);
-  const easeRate = (reversing || releasing) ? PHYS.steerEase * 3.5 : PHYS.steerEase;
+  // Lifting one thumb out of a both-sides hold (the nitro gesture, or the
+  // overlap of a two-thumb reversal) is a deliberate steer: snap, don't ease.
+  const fromBoth = p._both && !input.both && steer !== 0;
+  p._both = !!input.both;
+  const easeRate = (reversing || releasing || fromBoth) ? PHYS.steerEase * 3.5 : PHYS.steerEase;
   p.steerEased += (steer - p.steerEased) * Math.min(1, dt * easeRate);
   const speedFrac = p.speed / PHYS.maxSpeed;
   const steerScale = 1 - (1 - PHYS.steerSpeedFactor) * speedFrac;
@@ -152,7 +162,7 @@ export function drawPlayer(ctx, p, map) {
   const halfH = 15 * PLAYER_SCALE / 2;   // 7.875 at 1.05× (~16px tall)
   const cxp = (cx + p.x) | 0;
   // NITROUS flames blasting from the twin exhausts (behind the car).
-  if (p.boost > 0) drawNitroFlames(ctx, cxp, (PLAYER_Y + halfH) | 0);
+  if (p.boost > 0 || p.nitroHold) drawNitroFlames(ctx, cxp, (PLAYER_Y + halfH) | 0);
   // The car's cast shadow (render.js SUN), then the car itself — always
   // straight (no steering lean).
   const spr = selectedSprite();

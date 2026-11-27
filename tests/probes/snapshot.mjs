@@ -173,6 +173,24 @@ function special(s) {
     for (let i = 0; i < 80; i++) HN.tick();
     return true;
   }
+  // A battle: a rival alongside, two closing from behind (the markers), nitro
+  // held (both arrows), an overtake just called. Keys stay held: shoot it last.
+  if (s === "battle") {
+    raceTo(40, 11);
+    const p = g.player, half = g.map.roadHalfWidth, lx = (l) => -half + (2 * half / 5) * (l + 0.5);
+    g.traffic.list = g.traffic.list.filter((c) => c.z > p.z + 45);
+    p.x = lx(2); p.nitro = 0.7; p.invuln = 0;
+    const [a, b, c, d, e] = g.racers;
+    Object.assign(a, { x: lx(3), z: p.z + 1, lane: 3, think: 9 });
+    Object.assign(b, { x: lx(1), z: p.z + 22, lane: 1, think: 9 });
+    Object.assign(c, { x: lx(2), z: p.z - 60, lane: 2, think: 9 });
+    Object.assign(d, { x: lx(4), z: p.z - 48, lane: 4, think: 9 });
+    Object.assign(e, { x: lx(0), z: p.z + 70, lane: 0, think: 9 });
+    HN.key("ArrowLeft"); HN.key("ArrowRight");
+    for (let i = 0; i < 12; i++) HN.tick();
+    Object.assign(g, { shieldMsg: "P2!", shieldMsgTimer: 1, msgGold: true, msgPrio: 0, placeFlash: 0.5, placeUp: true });
+    return true;
+  }
   if (s === "results") {
     raceTo(20, 6);
     g.player.z = g.race.length - 400;
@@ -186,7 +204,7 @@ function special(s) {
 const frames = [];
 for (const s of wanted) {
   if (special(s)) { /* set up above */ }
-  else if (!SCENES[s]) { console.log("unknown scene " + s + " (have: grid, results, " + Object.keys(SCENES).join(", ") + ")"); continue; }
+  else if (!SCENES[s]) { console.log("unknown scene " + s + " (have: grid, battle, results, " + Object.keys(SCENES).join(", ") + ")"); continue; }
   else raceTo(...SCENES[s]);
   const buf = frame();
   writePNG(path.join(OUT, s + ".png"), buf, W, H, 4);

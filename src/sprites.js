@@ -455,6 +455,97 @@ export const SPR_BUS_GRAY     = SPR_BUS_BLACK;
 export const SPR_VAN_WHITE    = SPR_SEDAN_WHITE;
 export const SPR_VAN_BROWN    = SPR_SEDAN_BLACK;
 
+// ── TRAFFIC: plain yellow civilians ─────────────────────────────────────────
+// Every traffic vehicle is the same flat yellow with dark glass and nothing
+// else: no shading, no glints, no headlamps, no liveries. The RIVALS are full-
+// detail sports cars in their own paint, so at a glance the only cars on the
+// road that look like racers ARE the racers. The shapes stay distinct (sedan,
+// SUV, box truck, bus): their sizes are part of the gameplay. Tail lamps stay
+// orange — brake lights (red) and turn signals are drawn over them.
+const TY = 5, TG = 23, TT = 9;   // body, glass, tail lamps
+const SEDAN_PLAIN = [
+  [_,_,0,0,0,0,0,_,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [0,0,TY,TY,TY,TY,TY,0,0],
+  [_,0,TY,TG,TG,TG,TY,0,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [_,0,TY,TG,TG,TG,TY,0,_],
+  [0,0,TY,TY,TY,TY,TY,0,0],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [_,0,TT,TY,TY,TY,TT,0,_],
+  [_,_,0,0,0,0,0,_,_],
+  [_,_,_,_,_,_,_,_,_],
+  [_,_,_,_,_,_,_,_,_],
+];
+const SUV_PLAIN = [
+  [_,_,0,0,0,0,0,_,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [0,0,TY,TY,TY,TY,TY,0,0],
+  [_,0,TY,TG,TG,TG,TY,0,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [_,0,TY,TG,TG,TG,TY,0,_],
+  [0,0,TY,TY,TY,TY,TY,0,0],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [_,0,TT,TY,TY,TY,TT,0,_],
+  [_,_,0,0,0,0,0,_,_],
+  [_,_,_,_,_,_,_,_,_],
+  [_,_,_,_,_,_,_,_,_],
+  [_,_,_,_,_,_,_,_,_],
+];
+const TRUCK_PLAIN = [
+  [_,_,0,0,0,0,0,_,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [0,0,TY,TY,TY,TY,TY,0,0],
+  [_,0,TY,TG,TG,TG,TY,0,_],
+  [_,0,0,0,0,0,0,0,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [0,0,TY,TY,TY,TY,TY,0,0],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [0,0,TY,TY,TY,TY,TY,0,0],
+  [_,0,TY,TY,TY,TY,TY,0,_],
+  [_,0,TT,TY,TY,TY,TT,0,_],
+  [_,0,0,0,0,0,0,0,_],
+  [_,_,_,_,_,_,_,_,_],
+];
+const BUS_PLAIN = [
+  [_,0,0,0,0,0,0,0,0,_],
+  [0,TY,TY,TY,TY,TY,TY,TY,TY,0],
+  [0,TY,TY,TY,TY,TY,TY,TY,TY,0],
+  [0,TY,TG,TG,TG,TG,TG,TG,TY,0],
+  [0,TY,TG,TG,TG,TG,TG,TG,TY,0],
+  [0,TY,TY,TY,TY,TY,TY,TY,TY,0],
+  [0,TY,TY,TY,TY,TY,TY,TY,TY,0],
+  [0,TY,TG,TG,TY,TY,TG,TG,TY,0],
+  [0,TY,TG,TG,TY,TY,TG,TG,TY,0],
+  [0,TY,TY,TY,TY,TY,TY,TY,TY,0],
+  [0,TY,TG,TG,TY,TY,TG,TG,TY,0],
+  [0,TY,TG,TG,TY,TY,TG,TG,TY,0],
+  [0,TY,TY,TY,TY,TY,TY,TY,TY,0],
+  [0,TY,TG,TG,TY,TY,TG,TG,TY,0],
+  [0,TY,TG,TG,TY,TY,TG,TG,TY,0],
+  [0,TY,TY,TY,TY,TY,TY,TY,TY,0],
+  [0,TY,TG,TG,TG,TG,TG,TG,TY,0],
+  [0,TY,TG,TG,TG,TG,TG,TG,TY,0],
+  [0,TY,TY,TY,TY,TY,TY,TY,TY,0],
+  [0,TY,TY,TY,TY,TY,TY,TY,TY,0],
+  [_,0,TT,TT,TY,TY,TT,TT,0,_],
+  [_,_,0,0,0,0,0,0,_,_],
+];
+export const SPR_TRAFFIC_SEDAN = SEDAN_PLAIN;
+export const SPR_TRAFFIC_SUV = SUV_PLAIN;
+export const SPR_TRAFFIC_TRUCK = TRUCK_PLAIN;
+export const SPR_TRAFFIC_BUS = BUS_PLAIN;
+
 // ── Traffic skin table — small cars (sedans + SUVs) plus big slow trucks + buses.
 // `scale` is the draw factor. Kept at 1.0 (native pixels) so sprites stay crisp —
 // fractional scaling was what muddied the art. Collision half-sizes derive from
@@ -472,24 +563,24 @@ function mkSkin(spr, w, h, speedMul, tailRow, leanRows = [0, 1, 2]) {
   };
 }
 export const TRAFFIC_SKINS = [
-  // Sedans (5 colours + taxi) — small + nippy
-  mkSkin(SPR_SEDAN_SILVER, 9, 14, 0.30, 10),
-  mkSkin(SPR_SEDAN_BLUE,   9, 14, 0.30, 10),
-  mkSkin(SPR_SEDAN_GREEN,  9, 14, 0.31, 10),   // was RED — only the player is red now
-  mkSkin(SPR_SEDAN_BLACK,  9, 14, 0.28, 10),
-  mkSkin(SPR_SEDAN_WHITE,  9, 14, 0.30, 10),
-  mkSkin(SPR_TAXI_CAB,     9, 14, 0.32, 10),
-  // SUVs (3 colours) — a touch taller, slower
-  mkSkin(SPR_SUV_WHITE,    9, 16, 0.24, 11),
-  mkSkin(SPR_SUV_BLACK,    9, 16, 0.22, 11),
-  mkSkin(SPR_SUV_BLUE,     9, 16, 0.24, 11),
-  // Trucks (3 colours) — long box trucks, big + slow
-  mkSkin(SPR_TRUCK_BLUE,   9, 18, 0.18, 15),
-  mkSkin(SPR_TRUCK_WHITE,  9, 18, 0.18, 15),
-  mkSkin(SPR_TRUCK_ORANGE, 9, 18, 0.20, 15),
-  // Buses (2 colours) — biggest + slowest; too long to lean visibly
-  mkSkin(SPR_BUS_WHITE,    10, 22, 0.16, 20, []),
-  mkSkin(SPR_BUS_ORANGE,   10, 22, 0.16, 20, []),
+  // Sedans — small + nippy (the speed spread is what tells them apart now)
+  mkSkin(SEDAN_PLAIN, 9, 14, 0.30, 10),
+  mkSkin(SEDAN_PLAIN, 9, 14, 0.30, 10),
+  mkSkin(SEDAN_PLAIN, 9, 14, 0.31, 10),
+  mkSkin(SEDAN_PLAIN, 9, 14, 0.28, 10),
+  mkSkin(SEDAN_PLAIN, 9, 14, 0.30, 10),
+  mkSkin(SEDAN_PLAIN, 9, 14, 0.32, 10),
+  // SUVs — a touch taller, slower
+  mkSkin(SUV_PLAIN,   9, 16, 0.24, 11),
+  mkSkin(SUV_PLAIN,   9, 16, 0.22, 11),
+  mkSkin(SUV_PLAIN,   9, 16, 0.24, 11),
+  // Box trucks — big + slow
+  mkSkin(TRUCK_PLAIN, 9, 18, 0.18, 15),
+  mkSkin(TRUCK_PLAIN, 9, 18, 0.18, 15),
+  mkSkin(TRUCK_PLAIN, 9, 18, 0.20, 15),
+  // Buses — biggest + slowest; too long to lean visibly
+  mkSkin(BUS_PLAIN,  10, 22, 0.16, 20, []),
+  mkSkin(BUS_PLAIN,  10, 22, 0.16, 20, []),
 ];
 
 // Skins for WRONG-WAY (oncoming) traffic — the same vehicles turned to face the

@@ -6,10 +6,20 @@ globalThis.__EXTRA_EXPORTS = ["nextRace", "onNearMiss"];
 const H = await import("./harness.mjs");
 const { M, REC } = H;
 const { g, STATES } = M;
-const { PHYS, RACE } = await import("../src/config.js");
+const { PHYS, RACE, PALETTE } = await import("../src/config.js");
+const { MARKER_Y } = await import("../src/hud.js");
 const { TRAFFIC_SKINS } = await import("../src/sprites.js");
 const { RACES, getCareer, selectRace } = await import("../src/career.js");
 const { CARS, getSelectedId } = await import("../src/garage.js");
+const { HALF_X, HALF_Z, laneX } = await import("../src/entities/racers.js");
+// Thumbs on the game canvas (375 x 812 in the harness): x < 187 is the left half.
+const cv = document.getElementById("game");
+const thumb = (type, id, x, y = 600) => {
+  const ev = { changedTouches: [{ identifier: id, clientX: x, clientY: y }], preventDefault() {} };
+  for (const fn of cv._l[type] || []) fn(ev);
+};
+const bothDown = () => { thumb("touchstart", 41, 80); thumb("touchstart", 42, 300); };
+const bothUp = () => { thumb("touchend", 41, 80); thumb("touchend", 42, 300); };
 
 const R = [];
 const add = (label, pass, detail = "") => R.push([label, !!pass, detail]);
@@ -48,10 +58,13 @@ const car = (dz, dx, speed = 15) => {
   const ids = g.racers.map((r) => r.carId);
   add("A2 five rivals, each in a different livery, none of them yours",
     g.racers.length === RACE.rivals && new Set(ids).size === ids.length && !ids.includes(mine), ids.join(","));
-  const front = g.racers.filter((r) => r.z === 10).map((r) => r.lane).sort().join("");
-  const back = g.racers.filter((r) => r.z === 0).map((r) => r.lane).sort().join("");
-  add("A3 the grid: three on the front row, you mid back row between two",
-    front === "123" && back === "13" && g.player.z === 0 && g.player.x === 0, `front ${front} back ${back}`);
+  const mid = g.racers.filter((r) => r.z === 12).map((r) => r.lane).sort().join("");
+  const front = g.racers.filter((r) => r.z === 24).map((r) => r.lane).sort().join("");
+  const quick = g.racers.reduce((a, b) => (b.pace > a.pace ? b : a));
+  const slow2 = g.racers.slice().sort((a, b) => a.pace - b.pace).slice(0, 2);
+  add("A3 the grid: you start last with a clear lane; the slowest two diagonally ahead, the quickest up your lane",
+    mid === "13" && front === "024" && quick.lane === 2 && quick.z === 24 && slow2.every((r) => r.z === 12)
+    && g.player.z === 0 && g.player.x === 0 && g.place === 6, `12 m: ${mid}, 24 m: ${front}, you P${g.place}`);
   const z0 = g.racers.map((r) => r.z).concat(g.player.z);
   H.run(1.5);
   add("A4 nobody moves during the countdown", g.racers.map((r) => r.z).concat(g.player.z).every((z, i) => z === z0[i]));
@@ -97,15 +110,16 @@ const car = (dz, dx, speed = 15) => {
   g.racers.length = 0;
   // Full: READY, the button, then the tap.
   g.player.nitro = 0.99; M.onNearMiss(0, 99, 0); H.tick();
-  add("B4 a full bar calls NITRO READY! and shows the NITRO button",
-    g.player.nitro === 1 && g.shieldMsg === "NITRO READY!" && document.getElementById("btn-nitro").classList.contains("show"));
+  add("B4 a full tank calls FULL TANK! and shows the NITRO button",
+    g.player.nitro === 1 && g.shieldMsg === "FULL TANK!" && document.getElementById("btn-nitro").classList.contains("show"));
   H.key("Enter"); H.key("Enter", "keyup");
   for (let i = 0; i < 10 && g.player.boost <= 0; i++) H.tick();
-  add("B5 the tap fires the whole bar as one boost", g.player.boost > 0 && g.player.nitro === 0 && g.shieldMsg === "NITRO!", `boost ${g.player.boost.toFixed(2)}`);
+  add("B5 the tap fires the whole tank as one FULL BLAST", g.player.boost > 0 && g.player.blast && g.player.nitro === 0 && g.shieldMsg === "FULL BLAST!", `boost ${g.player.boost.toFixed(2)}`);
   M.onNearMiss(0.5, 99, 0);
   add("B6 the bar doesn't fill while it burns", g.player.nitro === 0);
   let top = 0; for (let i = 0; i < 60 * 3; i++) { H.tick(); top = Math.max(top, g.player.speed); }
-  add("B7 a real boost: past 200 km/h, capped at boostFactor", top > PHYS.maxSpeed * 1.08 && top <= PHYS.maxSpeed * PHYS.boostFactor * (1 + RACE.draftSpeedBonus) + 1e-9, `${kmh(top).toFixed(0)} km/h`);
+  add("B7 a real blast: well past 200 km/h, capped at blastFactor", top > PHYS.maxSpeed * PHYS.boostFactor && top <= PHYS.maxSpeed * RACE.blastFactor * (1 + RACE.draftSpeedBonus) + 1e-9, `${kmh(top).toFixed(0)} km/h`);
+  const blastTop = top;
   settle(2);
   g.player.nitro = 1; M.fireNitro(); until(() => g.hitStop === 0);
   car(1, 0);
@@ -116,28 +130,110 @@ const car = (dz, dx, speed = 15) => {
   car(1, 0);
   until(() => g.player.lives < 3);
   add("B9 ...and empties a part-filled bar", g.player.lives === 2 && g.player.nitro === 0, g.player.nitro.toFixed(2));
+
+  // HOLD BOTH SIDES: burn the tank, any amount, holding your line.
+  settle(3); quietRoad();
+  const q = g.player;
+  q.nitro = 0.5; q.x = 0; q.steerEased = 0; q.speed = PHYS.maxSpeed;
+  const x0 = q.x;
+  bothDown();
+  H.run(RACE.nitroHoldDelay * 0.5);
+  add("B10 a quick two-thumb overlap (shorter than the hold-in) burns nothing", q.nitro === 0.5 && !q.nitroHold, q.nitro.toFixed(3));
+  let holdTop = 0, drift = 0;
+  for (let i = 0; i < 60; i++) { H.tick(); holdTop = Math.max(holdTop, q.speed); drift = Math.max(drift, Math.abs(q.x - x0)); }
+  add("B11 both sides held: a part-filled tank burns as it boosts", q.nitroHold && q.nitro < 0.5 - 0.2 && holdTop > PHYS.maxSpeed * 1.04,
+    `tank ${q.nitro.toFixed(2)}, ${kmh(holdTop).toFixed(0)} km/h`);
+  add("B12 ...the car holds its line (both thumbs = no steer)", drift < 0.5, `${drift.toFixed(2)} px`);
+  const nm0 = q.nitro; M.onNearMiss(0, 99, 0);
+  add("B13 ...and a near miss still tops the tank up mid-burn", q.nitro > nm0 + 0.1, `${nm0.toFixed(2)} -> ${q.nitro.toFixed(2)}`);
+  until(() => q.nitro === 0, 180);
+  H.tick();
+  add("B14 the burn stops when the tank runs dry", q.nitro === 0 && !q.nitroHold && q.boost === 0);
+  thumb("touchend", 41, 80);                 // lift the left: the right steers again
+  const xs = q.x; H.run(0.3);
+  add("B15 lift one thumb: you steer that way again at once", q.x > xs + 5, `${xs.toFixed(1)} -> ${q.x.toFixed(1)}`);
+  thumb("touchend", 42, 300);
+  add("B16 the full blast tops out higher than a hold", blastTop > holdTop + 2, `blast ${kmh(blastTop).toFixed(0)} vs hold ${kmh(holdTop).toFixed(0)} km/h`);
+  // The tip: shown once a race until the gesture has been used.
+  H.LS.delete("joshua1.tip.nitroHold");
+  start(); settle(3); quietRoad();
+  g.player.nitro = 0.25; M.onNearMiss(0, 99, 0);
+  add("B17 the first nitro in the tank tells you how to use it", g.shieldMsg === "HOLD BOTH: NITRO", g.shieldMsg);
+  g.player.nitro = 0.6; bothDown(); H.run(0.4); bothUp();
+  start(); settle(3); quietRoad();
+  g.player.nitro = 0.25; g.shieldMsg = ""; M.onNearMiss(0, 99, 0);
+  add("B18 ...and once you've used it, never again", g.shieldMsg !== "HOLD BOTH: NITRO" && H.LS.get("joshua1.tip.nitroHold") === "1", g.shieldMsg);
 }
 
-// ═══ C. CONTACT WITH RIVALS — paint-trading, never a crash ═════════════════
+// ═══ C. RIVALS ARE SOLID — contact is paint-trading, never a crash ══════════
 {
   setCareer(null);
   start(); settle(12); quietRoad();
   const p = g.player, r = g.racers[0]; g.racers.length = 1;
-  r.z = p.z; r.x = p.x + 6; r.speed = p.speed; r.lane = 2; r.think = 9; r.bumpCool = 0; p.bumpCool = 0;
-  const b0 = H.audioCalls("sfxBump").length, rx0 = r.x, px0 = p.x;
-  let rMax = r.x, pMin = p.x;
-  for (let i = 0; i < 20; i++) { r.think = 9; H.tick(); rMax = Math.max(rMax, r.x); pMin = Math.min(pMin, p.x); }
-  add("C1 side by side: both cars shoved apart, nobody loses a life",
-    pMin < px0 - 2 && rMax > rx0 + 2 && p.lives === 3 && g.state === STATES.RACE, `you ${px0.toFixed(1)}->${pMin.toFixed(1)}, rival ${rx0.toFixed(1)}->${rMax.toFixed(1)}`);
-  add("C2 ...with the thud of contact", H.audioCalls("sfxBump").length > b0);
-  // Rear-ending a slower rival.
-  H.run(1);
-  r.z = p.z + 5; r.x = p.x; r.speed = 30; r.lane = 2; r.think = 9; r.bumpCool = 0; p.bumpCool = 0;
+  const half = g.map.roadHalfWidth, W2 = 2 * HALF_X, L2 = 2 * HALF_Z;
+  const overlap = (a, b) => Math.min(W2 - Math.abs(a.x - b.x), L2 - Math.abs(a.z - b.z));
+  // You steer INTO a rival alongside, for a second and a half.
+  p.x = laneX(2, half); p.steerEased = 0;
+  Object.assign(r, { z: p.z, x: laneX(3, half), speed: p.speed, lane: 3, think: 9, knock: 0 });
+  const b0 = H.audioCalls("sfxBump").length;
+  let worst = -99, crossed = false, rMax = r.x;
+  H.key("ArrowRight");
+  for (let i = 0; i < 90; i++) {
+    r.think = 9; r.z = p.z; r.speed = p.speed;
+    H.tick();
+    worst = Math.max(worst, overlap(p, r)); rMax = Math.max(rMax, r.x);
+    if (r.x - p.x <= 0) crossed = true;
+  }
+  H.key("ArrowRight", "keyup");
+  add("C1 steer into a rival alongside: it's solid — you never overlap it or go through", worst <= 0.05 && !crossed && p.lives === 3,
+    `worst overlap ${worst.toFixed(2)} px`);
+  add("C2 ...you lean on it and shove it over, with the thud of contact", rMax > laneX(3, half) + 2 && H.audioCalls("sfxBump").length > b0,
+    `rival ${laneX(3, half).toFixed(1)} -> ${rMax.toFixed(1)}`);
+  // Rear-ending a slower rival: held behind it, at its speed.
+  H.run(1); quietRoad();
+  p.x = laneX(2, half);
+  Object.assign(r, { x: p.x, lane: 2, z: p.z + 12, speed: 30, think: 9, knock: 0, boost: 0 });
   p.speed = 60;
-  until(() => p.speed < 40, 5);
-  add("C3 rear-ending a rival checks you down to its speed (no crash)",
-    p.speed < 32 && p.lives === 3 && r.z - p.z >= 2 * 3.5 - 1e-6, `you ${p.speed.toFixed(1)} m/s, gap ${(r.z - p.z).toFixed(2)} m`);
-  add("C4 ...and punts it ahead a touch", r.speed > 30);
+  let through = false, punt = 0, prev = r.speed;
+  for (let i = 0; i < 120; i++) {
+    r.think = 9; r.lane = 2; prev = r.speed;
+    H.tick();
+    punt = Math.max(punt, r.speed - prev);
+    if (r.z - p.z < L2 - 0.05) through = true;
+  }
+  add("C3 rear-end a slower rival: you're held behind it at its speed — you can't drive through it",
+    !through && p.speed <= r.speed + 0.5 && p.lives === 3, `you ${p.speed.toFixed(1)} vs it ${r.speed.toFixed(1)} m/s`);
+  add("C4 ...and the hit punts it ahead a touch", punt > 0.45, `+${punt.toFixed(2)} m/s in one frame`);
+  // A faster rival from behind can't go through YOU either.
+  H.run(1); quietRoad();
+  p.x = laneX(2, half);
+  Object.assign(r, { x: p.x, lane: 2, z: p.z - 15, speed: p.speed + 12, boost: 4, think: 9, knock: 0 });
+  let thru = false;
+  for (let i = 0; i < 150; i++) { r.think = 9; r.lane = 2; r.boost = Math.max(r.boost, 1); H.tick(); if (r.z > p.z - L2 + 0.05) thru = true; }
+  add("C5 a faster rival rear-ending you can't drive through you (and it's no crash for you)", !thru && p.lives === 3,
+    `it ${(r.z - p.z).toFixed(2)} m behind`);
+  // A glancing touch slides by instead of snagging: a rival hugging your flank
+  // (held 1.5 px into your side every frame) overtakes without ever being
+  // checked down to your speed.
+  r.boost = 0;
+  H.run(1); quietRoad();
+  p.x = laneX(2, half);
+  Object.assign(r, { lane: 3, z: p.z - L2 - 0.5, speed: p.speed + 8, boost: 4, think: 9, knock: 0 });
+  let n = 0, checked = false;
+  while (r.z < p.z + L2 + 1 && n++ < 180) {
+    r.think = 9; r.lane = 3; r.boost = Math.max(r.boost, 1); r.x = p.x + W2 - 1.5;
+    H.tick();
+    if (r.speed < p.speed + 2) checked = true;
+  }
+  add("C6 a glancing touch slides by: a close pass isn't snagged", r.z >= p.z + L2 + 1 && !checked, `${n} frames${checked ? ", checked down" : ""}`);
+  // Rival on rival.
+  start(); settle(8); quietRoad();
+  const [a, b] = g.racers; g.racers.length = 2;
+  Object.assign(a, { lane: 0, x: laneX(0, half), z: g.player.z + 40, speed: 40, think: 9, knock: 0, boost: 0 });
+  Object.assign(b, { lane: 0, x: laneX(0, half), z: g.player.z + 25, speed: 60, think: 9, knock: 0, boost: 4 });
+  let worst2 = -99;
+  for (let i = 0; i < 150; i++) { a.think = b.think = 9; a.lane = b.lane = 0; a.speed = Math.min(a.speed, 40); H.tick(); worst2 = Math.max(worst2, overlap(a, b)); }
+  add("C7 rivals are solid to each other too", worst2 <= 0.05, `worst overlap ${worst2.toFixed(2)}`);
 }
 
 // ═══ D. THREE LIVES, THEN A DNF ════════════════════════════════════════════
@@ -216,6 +312,87 @@ const car = (dz, dx, speed = 15) => {
   let n = 0; while (g.state === STATES.RACE && n++ < 60 * 260) { quietRoad(); H.tick(); }
   add("F6 the shortest race, flat out and clean, still takes over 3 minutes",
     g.results && g.results.time >= 180 && g.results.time < 200, g.results && g.results.time.toFixed(2) + " s");
+}
+
+// ═══ H. RACING FEEDBACK: places, takedowns, the last km, who's behind ═══════
+{
+  setCareer(null);
+  start(); settle(10); quietRoad();
+  const p = g.player, half = g.map.roadHalfWidth;
+  const [r] = g.racers; g.racers.length = 1;
+  Object.assign(r, { lane: 0, x: laneX(0, half), z: p.z - 30, think: 9 });
+  H.run(1); g.shieldMsg = ""; g.shieldMsgTimer = 0;
+  // A slower rival just ahead in the next lane: you pass it.
+  Object.assign(r, { lane: 3, x: laneX(3, half), z: p.z + 12, speed: p.speed - 15, think: 9, boost: 0, knock: 0 });
+  p.x = laneX(2, half); g.shieldMsgTimer = 0; g.msgPrio = 0;
+  const tier0 = H.audioCalls("sfxComboTier").length;
+  H.tick();
+  const wasBehind = g.place === 2;
+  until(() => g.place === 1, 150);
+  add("H1 overtaking calls your new place, with a chime", wasBehind && g.place === 1 && g.shieldMsg === "P1!" && H.audioCalls("sfxComboTier").length > tier0, g.shieldMsg);
+  // Now it re-passes you: no callout, the HUD place flashes red.
+  H.run(1.2); g.shieldMsgTimer = 0;
+  Object.assign(r, { z: p.z - 9, speed: p.speed + 20, boost: 4, think: 9 });
+  H.tick();
+  until(() => g.place === 2, 120);
+  add("H2 losing a place: no callout, the place flashes red", g.place === 2 && g.shieldMsg !== "P2!" && g.placeFlash > 0 && !g.placeUp,
+    `${g.shieldMsg} flash ${g.placeFlash.toFixed(2)} up ${g.placeUp}`);
+  // A place callout never covers a more important one still showing.
+  H.run(1.2); r.boost = 0;
+  p.nitro = 0.99; M.onNearMiss(0, 99, 0);
+  Object.assign(r, { z: p.z + 8, speed: p.speed - 20, x: laneX(3, half), lane: 3, think: 9 });
+  H.tick();
+  until(() => g.place === 1, 150);
+  add("H3 a place gained doesn't cover FULL TANK! while it's still up", g.place === 1 && g.shieldMsg === "FULL TANK!", g.shieldMsg);
+  // TAKEDOWN: shove a rival, it hits traffic.
+  start(); settle(10); quietRoad();
+  const q = g.player, v = g.racers[0]; g.racers.length = 1;
+  q.x = laneX(2, half); q.nitro = 0;
+  Object.assign(v, { lane: 2, x: laneX(2, half) + 2 * HALF_X + 0.5, z: q.z, speed: q.speed, think: 9, knock: 0, boost: 0, invuln: 0 });
+  H.key("ArrowRight"); H.run(0.15); H.key("ArrowRight", "keyup");
+  const touched = g.raceTime - (v.youHitAt ?? -99) < 0.3;
+  car(v.z - q.z + 1.5, v.x - q.x, 5);
+  const t0 = g.takedowns;
+  until(() => v.crashes > 0, 30);
+  add("H4 shove a rival into traffic: TAKEDOWN!, and a slug of nitro", touched && g.takedowns === t0 + 1 && g.shieldMsg === "TAKEDOWN!" && q.nitro >= RACE.takedownNitro - 1e-9,
+    `touched ${touched}, takedowns ${g.takedowns}, msg ${g.shieldMsg}, tank ${q.nitro.toFixed(2)}`);
+  // A rival that crashes on its own is no takedown.
+  H.run(2); quietRoad();
+  Object.assign(v, { lane: 0, x: laneX(0, half), z: q.z + 30, think: 9, invuln: 0 });
+  v.youHitAt = -99;
+  car(v.z - q.z + 2, v.x - q.x, 5);
+  const t1 = g.takedowns, c1 = v.crashes;
+  until(() => v.crashes > c1, 60);
+  add("H5 a rival crashing on its own is no takedown", v.crashes > c1 && g.takedowns === t1);
+  // The last kilometre is called, once.
+  quietRoad();
+  q.z = g.race.length - RACE.finalCallM - 40; v.z = q.z - 200;
+  let calls = 0, prev = "";
+  for (let i = 0; i < 120; i++) { H.tick(); if (g.shieldMsg === "FINAL KM!" && prev !== "FINAL KM!") calls++; prev = g.shieldMsg; }
+  add("H6 FINAL KM! is called once, 1 km out", calls === 1 && g.finalCalled, `${calls} calls`);
+  // Who's behind you: a marker for a rival off the bottom of the screen.
+  start(); settle(6); quietRoad();
+  const w = g.racers[0]; g.racers.length = 1;
+  const at = (dz) => {
+    Object.assign(w, { z: g.player.z + dz, x: laneX(1, half), lane: 1, speed: g.player.speed, think: 9 });
+    H.REC.on = true; H.REC.list.length = 0; H.tick(); H.REC.on = false;
+    return H.REC.list.filter((o) => o.y === MARKER_Y + 2 && o.w === 5 && o.c === PALETTE[w.swatch]).length;
+  };
+  add("H7 a rival closing from off the bottom of the screen gets a marker in its colour", at(-60) === 1);
+  add("H8 ...but not once you can see it, nor when it's far back", at(-20) === 0 && at(-150) === 0);
+  // The pack comes back to you, and waits for you.
+  settle(10); quietRoad(); w.boost = 0;
+  Object.assign(w, { z: g.player.z - 260, speed: PHYS.maxSpeed * w.pace, think: 9 });
+  H.run(8);
+  const behind = w.speed / (PHYS.maxSpeed * w.pace);
+  Object.assign(w, { z: g.player.z + 280, think: 9 });
+  H.run(5);
+  const ahead = w.speed / (PHYS.maxSpeed * w.pace);
+  add("H9 a rival far behind pushes on past its pace, one far ahead eases off", behind > 1.05 && ahead < 0.95, `behind x${behind.toFixed(3)}, ahead x${ahead.toFixed(3)}`);
+  // The road gets busier toward the line.
+  const dm0 = g.traffic.densityMul;
+  g.player.z = g.race.length * 0.9; H.tick();
+  add("H10 traffic gets busier toward the line", dm0 < RACE.raceDensityStart + 0.1 && g.traffic.densityMul > RACE.raceDensityEnd - 0.1, `${dm0.toFixed(2)} -> ${g.traffic.densityMul.toFixed(2)}`);
 }
 
 // ═══ G. THE PIXEL FONT ══════════════════════════════════════════════════════
