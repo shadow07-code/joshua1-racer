@@ -37,6 +37,7 @@ import {
   makeRacer, updateRacers, resolveBumps, draftFor, standings, projectedTime, drawRacers, drawRacerLights,
 } from "./entities/racers.js";
 import { RACES, raceById, getCareer, selectRace, recordResult } from "./career.js";
+import { dailyRace, getDaily, recordDaily, shareLine } from "./dailyrace.js";
 import { updateSmoke, drawSmoke } from "./entities/smoke.js";
 import { makeScenerySystem, updateScenery, drawScenery } from "./scenery.js";
 import {
@@ -49,7 +50,7 @@ import { registerServiceWorker, initInstallBanner, initInstallButton, initInstal
 import {
   initUI, setRacesButtonVisible, setSoundControlsVisible, setNameButtonVisible,
   setGarageButtonVisible, showGaragePanel, renderGarage, showRacesPanel, renderRaces,
-  showNameEntry, showGameOverActions, setNextRaceVisible, showPauseMenu,
+  showNameEntry, showGameOverActions, setNextRaceVisible, setShareVisible, showPauseMenu,
 } from "./ui.js";
 import { getPlayerName, setPlayerName, flushPending } from "./leaderboard.js";
 import { CARS, getSelectedId, setSelectedId, carSprite } from "./garage.js";
@@ -102,6 +103,9 @@ const g = {
   career: getCareer(),   // the ladder + your bests (re-read on the title and after a race)
   race: null,            // the career race being run (career.js)
   raceId: 0,             // the race the next start runs (0 = the career's selection)
+  dailyOn: false,        // the race on offer is today's DAILY (picked on the RACES panel)
+  dailyInfo: null,       // today's daily: its race, your best, the streak (dailyrace.js)
+  shareNote: 0,          // s left of the "COPIED!" note on the results
   racers: [],            // the five AI rivals (entities/racers.js)
   order: [],             // the running order, you included (racers.js standings)
   place: 0,              // your place right now, 1..6
@@ -399,7 +403,7 @@ function makeField(race, map) {
   const field = [];
   for (let i = 0; i < n; i++) {
     const f = n > 1 ? i / (n - 1) : 0;                  // 0 the slowest .. 1 the quickest
-    const car = liveries[(i + race.id) % liveries.length];
+    const car = liveries[(i + (race.daily ? race.liveryShift : race.id)) % liveries.length];
     field.push(makeRacer({
       id: i + 1, name: car.name, carId: car.id, sprite: carSprite(car.id), swatch: car.swatch,
       z: slots[i].z, lane: slots[i].lane, halfRoad: map.roadHalfWidth,
@@ -413,7 +417,7 @@ function makeField(race, map) {
 function newRaceSetup() {
   g.map = MAPS[MAP_LIST[g.mapIdx]];
   g.career = getCareer();
-  g.race = raceById(g.raceId || g.career.selected);
+  g.race = g.dailyOn ? dailyRace() : raceById(g.raceId || g.career.selected);
   g.raceId = g.race.id;
   g.player = makePlayer();
   g.player.name = (g.playerName || "PLAYER1").slice(0, 10);
@@ -723,16 +727,32 @@ function endRace(dnf) {
     time: r.isPlayer ? (dnf ? Infinity : p.finishTime) : projectedTime(r, t, L),
   })).sort((a, b) => a.time - b.time);
   const place = dnf ? null : rows.findIndex((r) => r.isPlayer) + 1;
-  const res = recordResult(g.race.id, place, dnf ? 0 : p.finishTime);
-  g.career = getCareer();
-  g.results = {
-    raceId: g.race.id, raceName: g.race.name, rows, place, dnf,
-    time: dnf ? 0 : p.finishTime,
-    newBest: res.newBest, unlockedNext: res.unlockedNext,
-    nextId: g.race.id < RACES.length && g.career.unlocked > g.race.id ? g.race.id + 1 : 0,
-    need: g.race.unlock, lastRace: g.race.id === RACES.length,
-  };
-  if (res.unlockedNext) playFlourish();
+  if (g.race.daily) {
+    // TODAY'S DAILY: your best and first try of the day, and the streak. The
+    // career is untouched.
+    const d = recordDaily(place, dnf ? 0 : p.finishTime, g.race.day);
+    g.dailyInfo = getDaily(g.race.day);
+    g.results = {
+      raceId: 0, raceName: g.race.name, rows, place, dnf,
+      time: dnf ? 0 : p.finishTime, newBest: d.newBest, unlockedNext: 0, nextId: 0,
+      daily: true, day: g.race.day, streak: d.streak, streakUp: d.streakUp, milestone: d.milestone,
+      freezeUsed: d.freezeUsed, freezeEarned: d.freezeEarned,
+      first: g.dailyInfo.first, best: g.dailyInfo.best, tries: g.dailyInfo.tries,
+    };
+    if (d.milestone) playFlourish();
+  } else {
+    const res = recordResult(g.race.id, place, dnf ? 0 : p.finishTime);
+    g.career = getCareer();
+    g.results = {
+      raceId: g.race.id, raceName: g.race.name, rows, place, dnf,
+      time: dnf ? 0 : p.finishTime,
+      newBest: res.newBest, unlockedNext: res.unlockedNext,
+      nextId: g.race.id < RACES.length && g.career.unlocked > g.race.id ? g.race.id + 1 : 0,
+      need: g.race.unlock, lastRace: g.race.id === RACES.length,
+    };
+    if (res.unlockedNext) playFlourish();
+  }
+  g.shareNote = 0;
   g.goTime = 0;        // guards the tap-to-retry so the final touch can't insta-restart
   // Drop any input queued during the race, or the tap the player was holding
   // would auto-retry the moment the guard expires.
@@ -799,7 +819,22 @@ function openRaces() {
 }
 function refreshRaces() {
   g.career = getCareer();
-  renderRaces({ races: RACES, career: g.career });
+  g.dailyInfo = getDaily();
+  renderRaces({ races: RACES, career: g.career, daily: g.dailyInfo, dailyOn: g.dailyOn });
+}
+// SHARE (daily results): the phone's share sheet where there is one, else the
+// clipboard, with a "COPIED!" note on the results.
+function shareDaily() {
+  const r = g.results;
+  if (!r || !r.daily || r.dnf) return;
+  ensureAudio(); sfxMenuSelect();
+  const text = shareLine({ day: r.day, name: r.raceName, place: r.place, time: r.time, streak: r.streak });
+  try {
+    if (navigator.share) { navigator.share({ text }).catch(() => {}); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => { g.shareNote = 1.6; }, () => {});
+    }
+  } catch {}
 }
 function updateRacesPanel() {
   if (consumePress("Escape", "Enter", " ")) g.state = STATES.TITLE;
@@ -1023,6 +1058,7 @@ function updatePaused() {
 
 function updateGameOver(dt) {
   g.goTime += dt;
+  if (g.shareNote > 0) g.shareNote = Math.max(0, g.shareNote - dt);
   // Keyboard shortcuts; the HTML action bar does the same (RETRY / NEXT / MENU).
   if (consumePress("Enter", " ")) { playAgain(); return; }
   if (consumePress("n", "N")) { nextRace(); return; }
@@ -1095,7 +1131,7 @@ function syncOverlays() {
   if (g.state === _lastUiState) return;
   _lastUiState = g.state;
   const onTitle = g.state === STATES.TITLE;
-  if (onTitle) g.career = getCareer();
+  if (onTitle) { g.career = getCareer(); g.dailyInfo = getDaily(); }
   setInstallButtonVisible(onTitle);
   setRacesButtonVisible(onTitle);
   setNameButtonVisible(onTitle);
@@ -1112,7 +1148,10 @@ function syncOverlays() {
   document.getElementById("btn-pause").style.display = (g.state === STATES.RACE) ? "inline-flex" : "none";
   showNameEntry(g.state === STATES.NAME_ENTRY);
   showGameOverActions(g.state === STATES.GAME_OVER);
-  if (g.state === STATES.GAME_OVER) setNextRaceVisible(!!(g.results && g.results.nextId));
+  if (g.state === STATES.GAME_OVER) {
+    setNextRaceVisible(!!(g.results && g.results.nextId));
+    setShareVisible(!!(g.results && g.results.daily && !g.results.dnf));
+  }
   showPauseMenu(g.state === STATES.PAUSED);
   showGaragePanel(g.state === STATES.GARAGE);
   if (g.state === STATES.GARAGE) refreshGarage();
@@ -1127,7 +1166,9 @@ function render() {
   // The title screen also backs the name-entry, garage and races panels.
   if (g.state === STATES.TITLE || g.state === STATES.NAME_ENTRY
       || g.state === STATES.GARAGE || g.state === STATES.RACES) {
-    drawTitleScreen(ctx, { name: g.playerName, career: g.career, race: raceById(g.career.selected), races: RACES.length });
+    const daily = g.dailyInfo || (g.dailyInfo = getDaily());
+    drawTitleScreen(ctx, { name: g.playerName, career: g.career, races: RACES.length, daily,
+      race: g.dailyOn ? daily.race : raceById(g.career.selected) });
     return;
   }
   if (g.state === STATES.TUTORIAL) {
@@ -1178,7 +1219,7 @@ function render() {
     return;
   }
   if (g.state === STATES.GAME_OVER) {
-    drawRaceResults(ctx, g.results);
+    drawRaceResults(ctx, g.results, g.shareNote > 0);
     return;
   }
 }
@@ -1234,8 +1275,13 @@ initUI({
   onRacesBack: () => { g.state = STATES.TITLE; },
   onRacePick: (id) => {
     ensureAudio(); sfxMenuSelect();
-    if (selectRace(id)) { g.career = getCareer(); g.state = STATES.TITLE; }
+    if (selectRace(id)) { g.career = getCareer(); g.dailyOn = false; g.state = STATES.TITLE; }
   },
+  onDailyPick: () => {
+    ensureAudio(); sfxMenuSelect();
+    g.dailyOn = true; g.dailyInfo = getDaily(); g.state = STATES.TITLE;
+  },
+  onShareScore: () => shareDaily(),
   onPlayAgain: () => playAgain(),
   onNextRace: () => nextRace(),
   onExit: () => { g.state = STATES.TITLE; },

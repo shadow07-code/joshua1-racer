@@ -275,6 +275,8 @@ export function showGameOverActions(show) { toggle(el.goActions, show); }
 
 // The results bar's NEXT RACE button: only when the next race is open.
 export function setNextRaceVisible(show) { toggle(el.goNext, show); }
+// ...and its SHARE button: a finished daily.
+export function setShareVisible(show) { toggle(el.goShare, show); }
 
 export function showRacesPanel(show) { toggle(el.racesPanel, show); }
 
@@ -288,11 +290,34 @@ function clock(t) {
 }
 export function renderRaces(data) {
   if (!el.racesList) return;
-  const { races = [], career = { unlocked: 1, selected: 1, best: {} } } = data || {};
+  const { races = [], career = { unlocked: 1, selected: 1, best: {} }, daily = null, dailyOn = false } = data || {};
   el.racesList.innerHTML = "";
+  // TODAY'S DAILY on top: open to everyone, a new race every day.
+  if (daily) {
+    const row = document.createElement("div");
+    row.className = "garage-row daily-row" + (dailyOn ? " equipped" : "");
+    const num = document.createElement("span");
+    num.className = "race-num";
+    num.textContent = "★";
+    const name = document.createElement("span");
+    name.className = "car-name";
+    name.textContent = "DAILY RACE";
+    const state = document.createElement("span");
+    state.className = "car-state";
+    const streak = daily.streak > 0 ? "🔥" + daily.streak + " " : "";
+    state.textContent = streak + (daily.best ? PLACE(daily.bestPlace) + " " + clock(daily.best) : "NEW TODAY");
+    row.appendChild(num);
+    row.appendChild(name);
+    row.appendChild(state);
+    row.addEventListener("click", (e) => {
+      e.stopPropagation();
+      cb.onDailyPick && cb.onDailyPick();
+    });
+    el.racesList.appendChild(row);
+  }
   for (const race of races) {
     const open = race.id <= career.unlocked;
-    const picked = race.id === career.selected;
+    const picked = !dailyOn && race.id === career.selected;
     const row = document.createElement("div");
     row.className = "garage-row" + (open ? "" : " locked") + (picked ? " equipped" : "");
 

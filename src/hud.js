@@ -1,5 +1,6 @@
 // HUD — the race strip (place, gap, % complete, the field's progress bar), the
 // bottom panel (speed, race clock, lives, nitro), the title screen and results.
+import { dayLabel } from "./dailyrace.js";
 import { W, H, PHYS, RACE, PLAYER_Y } from "./config.js";
 import {
   rect, text, textRight, textCentered, drawSprite, drawSpriteScaled,
@@ -229,8 +230,18 @@ function drawTitleDriver(ctx, t, carCx, carBaseY) {
 
 // info: { name, career: getCareer(), race: the selected career race,
 //         races: total races in the career }
+// A small pixel flame (5 x 7): the daily streak's mark by your name.
+function drawFlame(ctx, x, y) {
+  rect(ctx, x + 2, y, 1, 1, 9);
+  rect(ctx, x + 1, y + 1, 2, 1, 9);
+  rect(ctx, x + 1, y + 2, 3, 1, 9);
+  rect(ctx, x, y + 3, 5, 3, 9);
+  rect(ctx, x + 1, y + 4, 3, 2, 5);
+  rect(ctx, x + 1, y + 6, 3, 1, 6);
+}
+
 export function drawTitleScreen(ctx, info) {
-  const { name, career, race, races } = info || {};
+  const { name, career, race, races, daily } = info || {};
   const t = performance.now();
 
   // ── Scene ──
@@ -277,19 +288,44 @@ export function drawTitleScreen(ctx, info) {
   rect(ctx, chipX, T_CHIP_Y + T_CHIP_H - 1, chipW, 1, 9);    // orange base
   // Row 1 — YOUR handle + career progress.
   drawSprite(ctx, ICN_TROPHY, chipX + 3, T_CHIP_Y + 2);
-  text(ctx, (name || "PLAYER1").slice(0, 10), chipX + 13, T_CHIP_Y + 3, 5, 1);
+  const handle = (name || "PLAYER1").slice(0, 10);
+  text(ctx, handle, chipX + 13, T_CHIP_Y + 3, 5, 1);
+  // Your daily streak, if one is running: a flame and the count.
+  if (daily && daily.streak > 0) {
+    const fx = chipX + 13 + handle.length * 4 + 3;
+    drawFlame(ctx, fx, T_CHIP_Y + 2);
+    text(ctx, String(Math.min(999, daily.streak)), fx + 7, T_CHIP_Y + 3, 9, 1);
+  }
   const total = races || 8, open = career ? career.unlocked : 1;
   textRight(ctx, "CAREER " + open + "/" + total, chipX + chipW - 4, T_CHIP_Y + 3, 1, 1);
   // Row 2 — your best finish in the race on offer.
   const wy = T_CHIP_Y + rowH + 2;
   drawSprite(ctx, ICN_FLAG, chipX + 3, wy);
   text(ctx, "BEST", chipX + 13, wy + 1, 5, 1);
-  const best = career && race ? career.best[race.id] : null;
+  const best = race && race.daily ? (daily && daily.best ? { place: daily.bestPlace, time: daily.best } : null)
+             : career && race ? career.best[race.id] : null;
   if (best) textRight(ctx, placeWord(best.place) + "  " + raceClock(best.time), chipX + chipW - 4, wy + 1, best.place <= 3 ? 17 : 1, 1);
   else textRight(ctx, "NOT RACED", chipX + chipW - 4, wy + 1, 4, 1);
 
   // ── The race on offer — welded to the underside of the chip ──
-  if (race) {
+  if (race && race.daily) {
+    // TODAY'S DAILY: the date, the race, the streak, and the streak's week.
+    const dY = T_DAILY_Y, dH = T_DAILY_H;
+    rect(ctx, chipX, dY, chipW, dH, 0);
+    rect(ctx, chipX, dY, chipW, 1, 9);
+    rect(ctx, chipX, dY + dH - 1, chipW, 1, 4);
+    text(ctx, "DAILY " + dayLabel(race.day), chipX + 4, dY + 3, 9, 1);
+    textRight(ctx, (race.length / 1000).toFixed(1) + " KM", chipX + chipW - 4, dY + 3, 13, 1);
+    text(ctx, race.name, chipX + 4, dY + 10, 1, 1);
+    const streak = daily ? daily.streak : 0;
+    const note = daily && daily.doneToday ? "STREAK " + streak : streak ? "KEEP STREAK " + streak : "NEW EVERY DAY";
+    textRight(ctx, note, chipX + chipW - 4, dY + 10, daily && daily.doneToday ? 17 : 9, 1);
+    // The week: one segment per day of the streak's current 7 (a full week
+    // earns a freeze).
+    const seg = streak ? ((streak - 1) % 7) + 1 : 0;
+    const sw = ((chipW - 8 - 6) / 7) | 0;
+    for (let i = 0; i < 7; i++) rect(ctx, chipX + 4 + i * (sw + 1), dY + dH - 4, sw, 2, i < seg ? 5 : 4);
+  } else if (race) {
     const dY = T_DAILY_Y, dH = T_DAILY_H;
     rect(ctx, chipX, dY, chipW, dH, 0);
     rect(ctx, chipX, dY, chipW, 1, 5);
@@ -750,7 +786,7 @@ export function drawBumpSparks(ctx, prog, cx, cy) {
 // (null = DNF), time, newBest, unlockedNext, nextId, need, lastRace }. Drawn in
 // the upper part of the screen; the HTML action bar (RETRY / NEXT RACE / MENU)
 // sits under it.
-export function drawRaceResults(ctx, res) {
+export function drawRaceResults(ctx, res, copied = false) {
   const t = performance.now();
   const flash = Math.floor(t / 300) % 2 === 0;
   rect(ctx, 0, 0, W, H, 0);
@@ -761,7 +797,7 @@ export function drawRaceResults(ctx, res) {
   }
   if (!res) return;
   const rowH = 9;
-  const totalH = 22 + 4 + 20 + 10 + 10 + rowH * res.rows.length + 6 + 12 + 10;
+  const totalH = 22 + 4 + 20 + 10 + 10 + rowH * res.rows.length + 6 + 12 + 10 + (res.daily ? 10 : 0);
   let y = Math.max(4, ((H * 0.66 - totalH) / 2) | 0);
 
   // Banner — FINISHED in green, DNF in red.
@@ -775,7 +811,7 @@ export function drawRaceResults(ctx, res) {
   // The place, big, in podium colours — and the race it was.
   textOutlinedCentered(ctx, placeWord(res.place), y, dnf ? 6 : placeIdx(res.place), 0, 3);
   y += 20;
-  textCentered(ctx, "RACE " + res.raceId + " - " + res.raceName, y, 13);
+  textCentered(ctx, (res.daily ? "DAILY " + dayLabel(res.day) : "RACE " + res.raceId) + " - " + res.raceName, y, 13);
   y += 10;
   if (!dnf) textCentered(ctx, "TIME " + raceClock(res.time) + (res.newBest ? "  BEST!" : ""), y, res.newBest && flash ? 17 : 1);
   else textCentered(ctx, "OUT OF LIVES", y, 6);
@@ -792,8 +828,25 @@ export function drawRaceResults(ctx, res) {
   });
   y += 6;
 
-  // What it means for the career.
+  // What it means for the career (or, for the daily, for your streak).
   let line = "", idx = 13;
+  if (res.daily) {
+    if (res.milestone) { line = res.milestone + " DAY STREAK!"; idx = flash ? 5 : 17; }
+    else if (res.streakUp) { line = "STREAK " + res.streak + (res.streak === 1 ? " DAY" : " DAYS"); idx = 17; }
+    else if (dnf) { line = "FINISH IT TO KEEP THE STREAK"; idx = 9; }
+    else line = "BEST TODAY " + raceClock(res.best);
+    let line2 = "", idx2 = 13;
+    if (copied) { line2 = "COPIED!"; idx2 = 17; }
+    else if (res.freezeUsed) { line2 = "A FREEZE SAVED YOUR STREAK"; idx2 = 13; }
+    else if (res.freezeEarned) { line2 = "+1 STREAK FREEZE"; idx2 = 5; }
+    else if (res.tries > 1 && res.first) line2 = "FIRST TRY " + raceClock(res.first);
+    textCentered(ctx, line, y, idx);
+    y += 10;
+    if (line2) textCentered(ctx, line2, y, idx2);
+    y += 12;
+    if (y < H - 26) textOutlinedCentered(ctx, "TAP TO RETRY", y, flash ? 5 : 1, 0, 1);
+    return;
+  }
   if (res.unlockedNext) { line = "RACE " + res.unlockedNext + " UNLOCKED!"; idx = flash ? 5 : 17; }
   else if (res.lastRace && res.place === 1) { line = "CAREER CHAMPION!"; idx = flash ? 5 : 1; }
   else if (!res.nextId && !res.lastRace) {

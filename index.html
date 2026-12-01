@@ -370,6 +370,9 @@
     .garage-row.locked { opacity: 0.45; cursor: default; }
     #go-next { display: none; }
     #go-next.show { display: block; }
+    #go-share { display: none; }
+    #go-share.show { display: block; }
+    .daily-row { border-color: var(--dmg-light); }
 
     /* ── Garage panel — the car collection ───────────────────────────────── */
     .garage-list {
@@ -771,7 +774,7 @@
   <!-- Races — the career ladder (tap an unlocked race to line it up) -->
   <div id="races" class="panel" role="dialog" aria-label="Races">
     <div class="panel-box">
-      <div class="panel-title">🏆 CAREER</div>
+      <div class="panel-title">🏆 RACES</div>
       <div id="races-list" class="garage-list"></div>
       <div class="panel-row">
         <button id="races-back" class="btn-go">BACK</button>
@@ -783,6 +786,7 @@
   <div id="gameover-actions">
     <button id="go-next" class="btn-go">NEXT RACE ▶</button>
     <button id="go-again" class="btn-go">RETRY</button>
+    <button id="go-share" class="btn-ghost">SHARE</button>
     <button id="go-exit" class="btn-ghost">MENU</button>
   </div>
 
