@@ -219,6 +219,21 @@ export const RACE = {
   raceKeep: [0.45, 0.45],
   raceDensityStart: 1.0,
   raceDensityEnd: 1.4,
+  // RIVAL TEMPERAMENTS AND GRUDGES (racers.js). They steer DECISIONS only.
+  grudgeSkill: 0.15,        // a rival you took down drives this much sharper...
+  grudgeChaseM: 40,         // ...and, up to this far behind you, moves into your lane to ride your tow
+  grudgePassM: 12,          // ...until it's this close: then it goes for the pass
+  blockRangeM: 20,          // BLOCKER: you tuck in this close behind it, gaining...
+  blockHoldS: 3,            // ...and it takes your lane and holds it this long
+  blockCoolS: 10,           // ...at most once this often
+  bullyWarnS: 0.5,          // BULLY: alongside, it drifts this long toward you first...
+  bullyWarnPx: 4,           // ...this far
+  bullyShoveS: 0.6,         // ...then leans in for up to this long (ends at the touch)
+  bullyShovePx: 3,          // its lean moves you this much (a contact you start: bumpShovePx)
+  bullyCoolS: 8,            // at most once this often
+  bullyQuietS: 15,          // never in the last this-many seconds (unless you took it down)
+  escapeM: 40,              // blocks and leans only with an open lane for you this far ahead
+  closerFromM: 1000,        // CLOSER: saves a full tank for this far from the line
   // Racing feedback.
   placeCalloutCool: 0.6,    // s between "P3!" callouts
   takedownWindow: 1.5,      // s after you touched a rival that its traffic crash is YOUR takedown

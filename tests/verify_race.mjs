@@ -2,7 +2,7 @@
 // and the launch, nitro (near misses, the slipstream, the tap), paint-trading
 // with rivals, three lives and the DNF, the finish line, the results and the
 // career ladder.
-globalThis.__EXTRA_EXPORTS = ["nextRace", "onNearMiss", "applySoundChoice"];
+globalThis.__EXTRA_EXPORTS = ["nextRace", "onNearMiss", "applySoundChoice", "rivalTags"];
 const H = await import("./harness.mjs");
 const { M, REC } = H;
 const { g, STATES } = M;
@@ -11,7 +11,7 @@ const { MARKER_Y } = await import("../src/hud.js");
 const { TRAFFIC_SKINS } = await import("../src/sprites.js");
 const { RACES, getCareer, selectRace } = await import("../src/career.js");
 const { CARS, getSelectedId } = await import("../src/garage.js");
-const { HALF_X, HALF_Z, laneX } = await import("../src/entities/racers.js");
+const { HALF_X, HALF_Z, laneX, TEMPERS, temperFor } = await import("../src/entities/racers.js");
 // Thumbs on the game canvas (375 x 812 in the harness): x < 187 is the left half.
 const cv = document.getElementById("game");
 const thumb = (type, id, x, y = 600) => {
@@ -544,6 +544,136 @@ const car = (dz, dx, speed = 15) => {
   const tdBuzz = buzzes.slice(b0).find((b) => Array.isArray(b));
   add("J9 a takedown buzzes a double pulse", g.takedowns === t0 + 1 && !!tdBuzz, `takedowns ${g.takedowns - t0}, ${JSON.stringify(buzzes.slice(b0))}`);
   delete navigator.vibrate;
+}
+
+// ═══ K. RIVALS WITH CHARACTER: temperaments, and a grudge after a takedown ═══
+{
+  // Each car keeps its temperament all career; the grid shows who's who.
+  setCareer({ unlocked: 3, selected: 1, best: {} });
+  H.seed(5); g.state = STATES.TITLE; H.tick();
+  H.key("Enter"); H.key("Enter", "keyup");
+  until(() => g.state === STATES.COUNTDOWN, 20);
+  const fixed1 = g.racers.every((r) => r.temper === temperFor(r.carId));
+  const tags = M.rivalTags();
+  H.REC.on = true; H.REC.list.length = 0; H.tick(); H.REC.on = false;
+  const under = g.racers.filter((r) => H.REC.list.some((o) => o.h === 1 && o.c === PALETTE[r.swatch] && o.w === TEMPERS[r.temper].tag.length * 4 + 1)).length;
+  const above = tags.every((tg, i) => tg.text === TEMPERS[g.racers[i].temper].tag);
+  setCareer({ unlocked: 3, selected: 3, best: {} });
+  g.state = STATES.TITLE; H.tick();
+  H.key("Enter"); H.key("Enter", "keyup");
+  until(() => g.state === STATES.COUNTDOWN, 20);
+  const fixed3 = g.racers.every((r) => r.temper === temperFor(r.carId));
+  const kinds = new Set(Object.values({ rosso: 0, midnight: 0, jade: 0, phantom: 0, sunburst: 0 }).map((_, i) => temperFor(["rosso", "midnight", "jade", "phantom", "sunburst"][i])));
+  add("K1 every rival car keeps its temperament (all five kinds in the garage), and the grid tags each one over its roof",
+    fixed1 && fixed3 && kinds.size === 5 && tags.length === 5 && above && under === 5, `tags ${tags.map((x) => x.text)}, underlined ${under}`);
+  setCareer(null);
+
+  // BLOCKER: tuck in close behind it and it takes your lane (once, and holds it)...
+  start(); settle(10); quietRoad();
+  const p = g.player, half = g.map.roadHalfWidth;
+  const b = g.racers[0]; g.racers.length = 1;
+  p.x = laneX(2, half);
+  const blockAt = () => Object.assign(b, { temper: "blocker", lane: 3, x: laneX(3, half), z: p.z + 15, speed: p.speed - 2, think: 0, blockCool: 0, holdT: 0, boost: 0, knock: 0, invuln: 0 });
+  blockAt();
+  until(() => b.lane === 2, 60);
+  const took = b.lane === 2 && b.holdT > RACE.blockHoldS - 1.1;
+  // ...but never when you'd have nowhere to go round it.
+  quietRoad(); blockAt();
+  car(4, laneX(3, half) - p.x, p.speed - 5);           // traffic just ahead of you, both sides
+  car(20, laneX(1, half) - p.x, p.speed - 5);
+  H.run(0.6);
+  add("K2 a BLOCKER takes your lane when you tuck in close behind it, but never when you've no lane to get round it",
+    took && b.lane === 3, `took ${took} (hold ${b.holdT.toFixed(2)}), boxed-in lane ${b.lane}`);
+
+  // BULLY: alongside you it drifts over, then leans in: a smaller shove than
+  // one you start, at most every 8 s...
+  start(); settle(10); quietRoad();
+  const q = g.player, u = g.racers[0]; g.racers.length = 1;
+  q.x = laneX(2, half);
+  const bullyAt = (extra = {}) => Object.assign(u, { temper: "bully", lane: 3, x: laneX(3, half), z: q.z, speed: q.speed, think: 9, leanCool: 0, lean: 0, boost: 0, knock: 0, invuln: 0, grudge: 0, ...extra });
+  bullyAt();
+  until(() => u.lean === 1, 10);
+  const warned = u.lean === 1, x0 = u.x;
+  let step = 0, last = u.x;                             // the warning is a slow drift, not a lurch
+  for (let i = 0; i < 60 && u.lean === 1; i++) { H.tick(); if (u.lean === 1) step = Math.max(step, Math.abs(u.x - last)); last = u.x; }
+  const drift = x0 - u.x;
+  u.youHitAt = undefined;
+  until(() => u.youHitAt !== undefined, 60);
+  const shoveP = q.bounce;
+  H.run(3);
+  add("K3 a BULLY alongside warns (a slow drift your way), then leans in: you're shoved less than by a contact you start",
+    warned && drift > 1 && drift <= RACE.bullyWarnPx + 1.5 && step < 0.35 && Math.abs(shoveP + RACE.bullyShovePx) < 0.6 && u.lean === 0,
+    `warned ${warned}, drift ${drift.toFixed(2)} (max step ${step.toFixed(2)}), shove ${shoveP && shoveP.toFixed(2)}, lean ${u.lean}`);
+  // ...never toward traffic, never in the last 15 s (unless you took it down).
+  quietRoad(); bullyAt({ leanCool: 0 });
+  car(25, laneX(1, half) - q.x, q.speed - 1);
+  H.run(0.4);
+  const blockedLean = u.lean;
+  q.z = g.race.length - q.speed * (RACE.bullyQuietS - 3); quietRoad(); bullyAt();
+  H.run(0.4);
+  const lateLean = u.lean;
+  bullyAt({ grudge: 1 });
+  H.run(0.3);
+  const grudgeLean = u.lean;
+  add("K4 ...but never with traffic where it would push you, nor in the last 15 s unless you've taken it down",
+    blockedLean === 0 && lateLean === 0 && grudgeLean > 0, `toward traffic ${blockedLean}, late ${lateLean}, late with a grudge ${grudgeLean}`);
+
+  // WILDCARD's form swings wide; an ACE barely varies.
+  start(); settle(2);
+  const [w1, a1] = g.racers;
+  Object.assign(w1, { temper: "wildcard", skill: 0.5 }); Object.assign(a1, { temper: "ace", skill: 0.5 });
+  const range = { w: [9, -9], a: [9, -9] };
+  for (let s = 0; s <= 120; s += 3) {
+    g.raceTime = 20 + s; H.tick(); H.tick();
+    range.w = [Math.min(range.w[0], w1.skillNow), Math.max(range.w[1], w1.skillNow)];
+    range.a = [Math.min(range.a[0], a1.skillNow), Math.max(range.a[1], a1.skillNow)];
+  }
+  const ws = range.w[1] - range.w[0], as = range.a[1] - range.a[0];
+  add("K5 a WILDCARD's form swings wide (so it misreads traffic most), an ACE's barely", ws > 0.35 && as < 0.12 && as > 0.05,
+    `wildcard ${ws.toFixed(3)}, ace ${as.toFixed(3)}`);
+
+  // CLOSER: a full tank is saved for the last kilometre.
+  start(); settle(10); quietRoad();
+  const c = g.racers[0]; g.racers.length = 1;
+  const cl = (dz) => Object.assign(c, { temper: "closer", lane: 0, x: laneX(0, half), z: g.player.z + dz, speed: g.player.speed, nitro: 1, boost: 0, think: 9 });
+  cl(40);
+  H.run(2); quietRoad();
+  const saved = c.boost === 0 && c.nitro === 1;
+  g.player.z = g.race.length - RACE.closerFromM + 50; quietRoad(); cl(40);
+  until(() => c.boost > 0, 60);
+  add("K6 a CLOSER sits on a full tank until the last kilometre, then fires it", saved && c.boost > 0, `saved ${saved}, late boost ${c.boost.toFixed(2)}`);
+
+  // GRUDGE: take a rival down and it comes for you, marked, through your tow.
+  start(); settle(10); quietRoad();
+  const me = g.player, v = g.racers[0]; g.racers.length = 1;
+  me.x = laneX(2, half); me.nitro = 0;
+  const shoveIn = () => {
+    Object.assign(v, { temper: "ace", lane: 2, x: laneX(2, half) + 2 * HALF_X + 0.5, z: me.z, speed: me.speed, think: 9, knock: 0, boost: 0, invuln: 0 });
+    H.key("ArrowRight"); H.run(0.15); H.key("ArrowRight", "keyup");
+    car(v.z - me.z + 1.5, v.x - me.x, 5);
+    const c0 = v.crashes;
+    until(() => v.crashes > c0, 30);
+  };
+  shoveIn();
+  const marked = v.grudge === 1 && g.shieldMsg === "TAKEDOWN!";
+  H.run(2); quietRoad();
+  Object.assign(v, { lane: 3, x: laneX(3, half), z: me.z - 30, speed: me.speed, think: 0, invuln: 0, knock: 0, boost: 0 });
+  me.x = laneX(2, half);
+  until(() => v.lane === 2, 60);
+  const chased = v.lane === 2;
+  const sharp = v.skillNow >= v.skill + RACE.grudgeSkill - TEMPERS.ace.swing - 1e-9;
+  // The mark over its roof, in its colour.
+  Object.assign(v, { z: me.z + 20, x: laneX(3, half), lane: 3, think: 9 });
+  H.REC.on = true; H.REC.list.length = 0; H.tick(); H.REC.on = false;
+  const mark = H.REC.list.some((o) => o.w === 5 && o.h === 1 && o.c === PALETTE[v.swatch]);
+  add("K7 a rival you take down holds a GRUDGE: marked over its roof, sharper, and it moves into your lane to ride your tow",
+    marked && chased && sharp && mark, `marked ${marked}, chased ${chased}, sharp ${sharp} (${v.skillNow.toFixed(2)}), mark drawn ${mark}`);
+  // Take it down again: the tank fills right up.
+  H.run(1.5); quietRoad();
+  me.nitro = 0; me.boost = 0;
+  shoveIn();
+  add("K8 take the same rival down again: TAKEDOWN X2! and a full tank", v.grudge === 2 && g.shieldMsg === "TAKEDOWN X2!" && me.nitro >= 1 - 1e-9,
+    `grudge ${v.grudge}, msg ${g.shieldMsg}, tank ${me.nitro.toFixed(2)}`);
 }
 
 // ═══ G. THE PIXEL FONT ══════════════════════════════════════════════════════

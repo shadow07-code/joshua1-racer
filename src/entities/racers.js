@@ -15,6 +15,9 @@
 // the odd "incident" slowdown, so a rival out of sight neither escapes nor
 // stalls. A mild catch-up keeps the pack within a few hundred metres (fairly:
 // never at the start, after a rival's crash, or in the last fifth).
+//
+// Every rival car has a TEMPERAMENT it keeps all career, so you learn who's
+// who, and a rival you TAKE DOWN holds a GRUDGE for the rest of the race.
 import { PHYS, RACE } from "../config.js";
 import { project } from "../road.js";
 import { drawSpriteNN, drawShadowNN, rect } from "../render.js";
@@ -34,6 +37,50 @@ function laneOf(x, halfRoad) {
   return Math.max(0, Math.min(LANES - 1, Math.round((x + halfRoad) / w - 0.5)));
 }
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const laneW = (halfRoad) => (halfRoad * 2) / LANES;
+
+// TEMPERAMENTS — they change a rival's DECISIONS, never its car (every rival
+// keeps the same acceleration, top-speed pace and box):
+//  ACE      clean and sharp: rarely misreads a gap, never leans on anyone.
+//  BLOCKER  tuck in close behind it and it takes your lane once and holds it,
+//           so you have to go round (only while you've a lane to go round in).
+//  BULLY    alongside you, it drifts over (half a second's warning) and leans
+//           in: never toward traffic, at most every 8 s, not in the last 15 s.
+//  WILDCARD streaky: its form swings the most, so it misreads traffic the most
+//           (more crashes of its own, the best takedown target).
+//  CLOSER   patient: rides tows to fill its tank and saves the nitro for the
+//           last kilometre.
+// `swing` is how far its form (skill) drifts over a ~100 s cycle, `misjudge`
+// scales how often it reacts late.
+export const TEMPERS = {
+  ace:      { tag: "ACE",      swing: 0.05, misjudge: 0.4 },
+  blocker:  { tag: "BLOCKER",  swing: 0.10, misjudge: 1.0 },
+  bully:    { tag: "BULLY",    swing: 0.10, misjudge: 1.0 },
+  wildcard: { tag: "WILDCARD", swing: 0.22, misjudge: 1.6 },
+  closer:   { tag: "CLOSER",   swing: 0.08, misjudge: 0.8 },
+};
+const CAR_TEMPER = { rosso: "closer", midnight: "blocker", jade: "ace", phantom: "bully", sunburst: "wildcard", chrome: "ace", elevate: "ace" };
+export function temperFor(carId) { return CAR_TEMPER[carId] || "ace"; }
+
+// Metres from `z` to the nearest traffic in `lane` (within `range`), or
+// Infinity: racers don't count.
+function trafficFrom(z, lane, env, range) {
+  const lx = laneX(lane, env.map.roadHalfWidth);
+  let best = Infinity;
+  for (const c of env.traffic.list) {
+    if (c.smashed) continue;
+    const dz = c.z - z;
+    if (dz < -6 || dz > range) continue;
+    if (Math.abs(c.x - lx) >= (c.skin.w * c.skin.scale / 2) * 0.6 + HALF_X + 3) continue;
+    best = Math.min(best, Math.max(0, dz));
+  }
+  return best;
+}
+// Has the player a way out: any of these lanes on the road and clear of
+// traffic for RACE.escapeM ahead of them?
+function escapeOpen(env, lanes) {
+  return lanes.some((l) => l >= 0 && l < LANES && trafficFrom(env.player.z, l, env, RACE.escapeM) >= RACE.escapeM);
+}
 
 // A rival on the grid. `pace` scales top speed, `skill` (0..1) its racecraft.
 export function makeRacer({ id, name, carId, sprite, swatch, z, lane, halfRoad, pace, skill }) {
@@ -41,6 +88,14 @@ export function makeRacer({ id, name, carId, sprite, swatch, z, lane, halfRoad, 
     id, name, carId, sprite, swatch,
     z, x: laneX(lane, halfRoad), lane, speed: 0,
     pace, skill,
+    temper: temperFor(carId),
+    skillNow: skill,                 // skill this moment: its form swings round it
+    formPeriod: 90 + Math.random() * 20, formPhase: Math.random() * Math.PI * 2,
+    grudge: 0,                       // takedowns YOU have dealt it this race
+    holdT: 0, blockCool: 0,          // BLOCKER: holding your lane / until it may again
+    lean: 0, leanT: 0, leanDir: 0,   // BULLY: 1 the drift-over warning, 2 the lean
+    leanCool: 4 + Math.random() * 4,
+    tuckCool: 0,                     // CLOSER: until it may hunt another tow
     launch: 0.08 + (1 - skill) * 0.25 + Math.random() * 0.15,   // reaction at GO (s)
     think: Math.random() * 0.2,      // seconds to the next lane decision
     lift: 0,                         // > 0: easing off behind a blocked lane
@@ -105,28 +160,98 @@ function laneClear(r, lane, env, all, look) {
 // between is passable right now (nothing alongside, nothing just ahead) — and
 // prefers the nearest of the clearest.
 function decide(r, env, all) {
-  const cur = r.lane;
-  const look = 40 + 40 * r.skill;
+  const cur = r.lane, T = TEMPERS[r.temper] || TEMPERS.ace;
+  const look = 40 + 40 * r.skillNow;
   // A misjudged moment: this think is skipped entirely (it reacts late).
-  if (Math.random() < (1 - r.skill) * 0.10) return;
+  if (Math.random() < (1 - r.skillNow) * 0.10 * T.misjudge) return;
   const clear = [];
   for (let l = 0; l < LANES; l++) clear[l] = laneClear(r, l, env, all, look + 40);
   const here = clear[cur];
+  // A lane two over is only reachable if the one in between is passable now.
+  const reach = (l) => {
+    const dir = Math.sign(l - cur);
+    for (let m = cur + dir; m !== l; m += dir) if (clear[m].d < 14) return false;
+    return true;
+  };
+  const p = env.player, half = env.map.roadHalfWidth;
+  const pl = laneOf(p.x, half), pdz = p.z - r.z;      // your lane; how far ahead of it you are
+  // GRUDGE: you took it down and it wants you back. Close behind you it moves
+  // into your lane and rides your tow (the slipstream fills its tank) until
+  // it's near enough to go for the pass.
+  if (r.grudge && !p.finished && pdz > RACE.grudgePassM && pdz <= RACE.grudgeChaseM) {
+    if (cur === pl ? trafficFrom(r.z, cur, env, look + 40) >= look
+                   : reach(pl) && trafficFrom(r.z, pl, env, look + 40) >= look) {
+      r.lane = pl; r.lift = 0;
+      return;
+    }
+  }
+  // BLOCKER: you've tucked in close behind it, gaining: it takes your lane
+  // once and holds it, as long as you've a lane to get round it in.
+  if (r.temper === "blocker" && r.blockCool <= 0 && !p.finished && -pdz > 2 * HALF_Z + 1 && -pdz <= RACE.blockRangeM
+      && Math.abs(pl - cur) === 1 && p.speed >= r.speed - 1 && clear[pl].d >= look
+      && escapeOpen(env, [pl - 1, pl + 1])) {
+    r.lane = pl; r.lift = 0;
+    r.holdT = RACE.blockHoldS; r.blockCool = RACE.blockCoolS;
+    return;
+  }
   r.lift = 0;
-  if (here.d >= look) return;
+  const racerAhead = here.blocker && here.blocker.skin === undefined;
+  if (here.d >= look) {
+    // CLOSER: an open lane is a lane with no tow in it. A racer just ahead in
+    // the next lane is a slipstream to sit in.
+    if (r.temper === "closer" && r.tuckCool <= 0 && r.boost <= 0) {
+      for (const o of all) {
+        const dz = o.z - r.z;
+        if (o === r || dz < 10 || dz > RACE.draftRange + 9) continue;
+        const ol = laneOf(o.x, half);
+        if (Math.abs(ol - cur) !== 1 || trafficFrom(r.z, ol, env, look + 40) < look) continue;
+        r.lane = ol; r.tuckCool = 3;
+        break;
+      }
+    }
+    return;
+  }
+  // Holding its line (a BLOCKER's block, a CLOSER filling its tank in a tow):
+  // a slower racer ahead is no reason to pull out. Traffic still is.
+  if (racerAhead && (r.holdT > 0 || (r.temper === "closer" && r.nitro < 1))) {
+    r.lift = Math.max(0, here.blocker.speed - 0.5);
+    return;
+  }
   let bestLane = cur, bestScore = here.d;
   for (let l = 0; l < LANES; l++) {
     if (l === cur) continue;
-    const dir = Math.sign(l - cur);
-    let ok = true;
-    for (let m = cur + dir; m !== l; m += dir) if (clear[m].d < 14) { ok = false; break; }
-    if (!ok || clear[l].d < 8) continue;
+    if (!reach(l) || clear[l].d < 8) continue;
     const d = Math.min(clear[l].d, look + 40);
     const score = d - 6 * Math.abs(l - cur) - 0.5 * Math.abs(l - 2);
     if (score > bestScore + 4) { bestLane = l; bestScore = score; }
   }
   if (bestLane !== cur) r.lane = bestLane;
   else if (here.blocker) r.lift = Math.max(0, here.blocker.speed - 1);   // boxed in: back off
+}
+
+// BULLY: alongside you it drifts over for half a second (the warning), then
+// leans in until it touches you (resolveBumps ends the lean). Only with an
+// open lane on your far side for you to be pushed into, never while you're
+// recovering from a crash, at most every RACE.bullyCoolS, and not in the last
+// RACE.bullyQuietS of the race unless you took it down.
+function updateLean(r, dt, env) {
+  const p = env.player, half = env.map.roadHalfWidth;
+  if (r.leanCool > 0) r.leanCool -= dt;
+  const dz = p.z - r.z, dx = p.x - r.x, dir = Math.sign(dx) || 1;
+  const alongside = Math.abs(dz) < 2 * HALF_Z + 2 && Math.abs(dx) > 2 * HALF_X - 1 && Math.abs(dx) < laneW(half) * 1.4;
+  const last = (env.raceLen - p.z) / Math.max(10, p.speed) < RACE.bullyQuietS;
+  const ok = alongside && !p.finished && !(p.invuln > 0) && !(r.invuln > 0) && !r.knock && (!last || r.grudge)
+    && escapeOpen(env, [laneOf(p.x, half) + dir]);
+  if (r.lean) {
+    if (!ok || dir !== r.leanDir) { r.lean = 0; return; }
+    r.leanT -= dt;
+    if (r.leanT <= 0) {
+      if (r.lean === 1) { r.lean = 2; r.leanT = RACE.bullyShoveS; }
+      else r.lean = 0;
+    }
+  } else if (ok && r.leanCool <= 0) {
+    r.lean = 1; r.leanT = RACE.bullyWarnS; r.leanDir = dir; r.leanCool = RACE.bullyCoolS;
+  }
 }
 
 // Advance every AI racer one step. env: { t, traffic, map, player, raceLen,
@@ -141,17 +266,28 @@ export function updateRacers(racers, dt, env) {
   const late = 1 - clamp01((prog - RACE.bandLateFrom) / (RACE.bandLateTo - RACE.bandLateFrom));
   for (const r of racers) {
     if (r.bandOff > 0) r.bandOff = Math.max(0, r.bandOff - dt);
+    for (const k of ["holdT", "blockCool", "tuckCool"]) if (r[k] > 0) r[k] = Math.max(0, r[k] - dt);
+    // Its form: skill swings round its base over a ~100 s cycle (by its
+    // temperament's swing), and a grudge sharpens it.
+    const T = TEMPERS[r.temper] || TEMPERS.ace;
+    r.skillNow = Math.max(0.05, Math.min(0.98,
+      r.skill + (r.grudge ? RACE.grudgeSkill : 0) + T.swing * Math.sin(env.t * Math.PI * 2 / r.formPeriod + r.formPhase)));
     if (env.t < r.launch) continue;                       // still on the line
     // ── Lane choice + lateral motion ──
     r.think -= dt;
     if (r.think <= 0) {
-      r.think = 0.12 + (1 - r.skill) * 0.25 + Math.random() * 0.06;
+      r.think = 0.12 + (1 - r.skillNow) * 0.25 + Math.random() * 0.06;
       decide(r, env, all);
     }
+    if (r.temper === "bully") updateLean(r, dt, env);
     // A shove (contact) plays out while it fights back toward its line at
-    // reduced steer — so leaning on a rival is a contest, not a bulldozing.
-    const tx = laneX(r.lane, half);
-    const steer = 70 * (0.85 + 0.3 * r.skill) * dt * (r.knock ? RACE.aiShovedSteer : 1);
+    // reduced steer — so leaning on a rival is a contest, not a bulldozing. A
+    // BULLY's warning is a slow drift your way; its lean steers into you.
+    let tx = laneX(r.lane, half);
+    let rate = 70 * (0.85 + 0.3 * r.skillNow) * (r.knock ? RACE.aiShovedSteer : 1);
+    if (r.lean === 1) { tx += r.leanDir * RACE.bullyWarnPx; rate = 1.2 * RACE.bullyWarnPx / RACE.bullyWarnS; }
+    else if (r.lean === 2) tx = env.player.x - r.leanDir * (2 * HALF_X - 1.5);
+    const steer = rate * dt;
     if (Math.abs(tx - r.x) <= steer) r.x = tx;
     else r.x += Math.sign(tx - r.x) * steer;
     if (r.knock) {
@@ -168,7 +304,9 @@ export function updateRacers(racers, dt, env) {
     if (r.boost > 0) r.boost = Math.max(0, r.boost - dt);
     else {
       r.nitro = Math.min(1, r.nitro + dt * (RACE.nitroDraftRate * r.draft + RACE.aiNitroTrickle));
-      if (r.nitro >= 1 && laneClear(r, r.lane, env, all, 70).d > 60) {
+      // (a CLOSER sits on a full tank until the last kilometre)
+      const saving = r.temper === "closer" && r.z < env.raceLen - RACE.closerFromM;
+      if (r.nitro >= 1 && !saving && laneClear(r, r.lane, env, all, 70).d > 60) {
         r.nitro = 0;
         r.boost = RACE.nitroDuration;
       }
@@ -190,7 +328,7 @@ export function updateRacers(racers, dt, env) {
     // a small penalty and (up the road, where your traffic will be) the odd
     // incident stand in for the weaving.
     const unseen = gap > 110 || gap < -45;
-    if (unseen && gap > 0 && Math.random() < dt * 0.012 * (1.25 - r.skill)) r.speed *= 0.6;
+    if (unseen && gap > 0 && Math.random() < dt * 0.012 * (1.25 - r.skillNow)) r.speed *= 0.6;
     let top = PHYS.maxSpeed * r.pace * band * (unseen ? 0.985 : 1);
     top *= 1 + RACE.draftSpeedBonus * r.draft;
     if (r.boost > 0) top *= PHYS.boostFactor;
@@ -287,12 +425,15 @@ export function resolveBumps(all, onBump, halfRoad = Infinity, dt = 1 / 60) {
         b.x = onRoad(b.x + dir * (want - movedA));
         if (Math.abs(b.x - a.x) < 2 * HALF_X) a.x = onRoad(b.x - dir * (2 * HALF_X + 0.01));   // b was pinned
         if (impact) {
-          shove(a, -dir * RACE.bumpShovePx);
-          shove(b, dir * RACE.bumpShovePx);
+          // A BULLY's lean moves you less than a shove you start yourself.
+          shove(a, -dir * (a.isPlayer && b.lean === 2 ? RACE.bullyShovePx : RACE.bumpShovePx));
+          shove(b, dir * (b.isPlayer && a.lean === 2 ? RACE.bullyShovePx : RACE.bumpShovePx));
           a.speed *= 1 - RACE.bumpSideScrub;
           b.speed *= 1 - RACE.bumpSideScrub;
           onBump && onBump(a, b, fresh ? "side" : "grind");
         }
+        if (a.lean === 2) a.lean = 0;                         // it made its contact
+        if (b.lean === 2) b.lean = 0;
       }
     }
   }
@@ -343,11 +484,24 @@ export function drawRacers(ctx, racers, map, playerZ, playerX, flames) {
   for (const r of list) {
     const p = project(map, playerZ, playerX, r);
     if (!p) continue;
+    // A GRUDGE: a steady chevron in its own colour over the roof.
+    if (r.grudge) drawGrudgeMark(ctx, Math.round(p.sx), Math.round(p.sy - hh) - 6, r.swatch);
     if (r.invuln > 0 && Math.floor(now / 60) % 2 === 0) continue;
     if (r.boost > 0 && flames) flames(ctx, p.sx, (p.sy + hh) | 0, now + r.id * 97);
     drawShadowNN(ctx, r.sprite, p.sx - hw, p.sy - hh, SCALE);
     drawSpriteNN(ctx, r.sprite, p.sx - hw, p.sy - hh, SCALE);
   }
+}
+
+// The grudge mark: a 5-px chevron pointing down at the car, outlined, its tip
+// white. Steady (no blink): it rides with the car, nothing more.
+export function drawGrudgeMark(ctx, x, y, swatch) {
+  rect(ctx, x - 3, y - 1, 7, 2, 0);
+  rect(ctx, x - 2, y + 1, 5, 1, 0);
+  rect(ctx, x - 1, y + 2, 3, 2, 0);
+  rect(ctx, x - 2, y, 5, 1, swatch);
+  rect(ctx, x - 1, y + 1, 3, 1, swatch);
+  rect(ctx, x, y + 2, 1, 1, 1);
 }
 
 // Tail lamps after the night shade, the way drawPlayerLights does the player's.

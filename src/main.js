@@ -34,7 +34,7 @@ import {
   makeTrafficSystem, updateTraffic, drawTraffic, drawNightLights, checkTrafficHit, knockCar, pullSpawnToHorizon,
 } from "./entities/traffic.js";
 import {
-  makeRacer, updateRacers, resolveBumps, draftFor, standings, projectedTime, drawRacers, drawRacerLights,
+  makeRacer, updateRacers, resolveBumps, draftFor, standings, projectedTime, drawRacers, drawRacerLights, TEMPERS,
 } from "./entities/racers.js";
 import { RACES, raceById, getCareer, selectRace, recordResult } from "./career.js";
 import { dailyRace, getDaily, recordDaily, shareLine } from "./dailyrace.js";
@@ -44,7 +44,7 @@ import {
   drawTitleScreen, drawPaused, drawCountdown, drawTutorialOverlay, drawSteerHints, drawShieldMsg,
   drawCrashImpact, drawCrashFlash, drawPerfect, drawLastLifePulse,
   drawBiomeBanner, drawZoneFlash, drawWreckFade,
-  drawRaceHud, drawBumpSparks, drawRaceResults, placeWord, drawRivalMarkers, MARKER_Y,
+  drawRaceHud, drawBumpSparks, drawRaceResults, placeWord, drawRivalMarkers, MARKER_Y, drawRivalTags,
 } from "./hud.js";
 import { registerServiceWorker, initInstallBanner, initInstallButton, initInstallSplash, setInstallButtonVisible } from "./pwa.js";
 import {
@@ -601,7 +601,9 @@ function onBump(a, b) {
   if (a === p || b === p) sfxBump(panFor((a === p ? b : a).x));
 }
 // A rival ran into traffic: you see (and hear) it when it happens in view. If
-// you'd just shoved it, it's a TAKEDOWN: a callout, a chime and a slug of nitro.
+// you'd just shoved it, it's a TAKEDOWN: a callout, a chime and a slug of nitro
+// — and it holds a GRUDGE (racers.js) for the rest of the race. Take the same
+// rival down AGAIN and the tank fills right up.
 function rivalCrashed(r) {
   if (Math.abs(r.z - g.player.z) < 100) {
     onBump(r, r);
@@ -610,10 +612,12 @@ function rivalCrashed(r) {
   if (!g.finished && g.raceTime - (r.youHitAt ?? -99) < RACE.takedownWindow) {
     r.youHitAt = -99;
     g.takedowns += 1;
-    callout("TAKEDOWN!", 1.4, true);
-    sfxChainBank(4);
+    const again = r.grudge > 0;
+    r.grudge = (r.grudge || 0) + 1;
+    sfxChainBank(again ? 6 : 4);
     buzz([20, 50, 25]);
-    addNitro(RACE.takedownNitro);
+    if (again) { addNitro(1); callout("TAKEDOWN X2!", 1.6, true); }
+    else { callout("TAKEDOWN!", 1.4, true); addNitro(RACE.takedownNitro); }
   }
 }
 
@@ -1090,6 +1094,17 @@ function drawWorld() {
   drawPlayerLights(ctx, p, g.map, ns);
 }
 
+// On the grid: each rival's temperament over its roof, so you know who's who.
+function rivalTags() {
+  const p = g.player, out = [];
+  for (const r of g.racers) {
+    const s = project(g.map, p.z, p.x, r);
+    if (!s) continue;
+    out.push({ sx: s.sx, sy: s.sy - 15, text: (TEMPERS[r.temper] || TEMPERS.ace).tag, swatch: r.swatch });
+  }
+  return out;
+}
+
 // Rivals closing from behind that you can't see yet (their car's nose is still
 // below the bottom of the play area): one marker each, at its line.
 function rivalMarks() {
@@ -1183,6 +1198,7 @@ function render() {
     drawRaceHud(ctx, hudData());
     const t = g.countdownTime;
     const label = t < 1 ? "3" : t < 2 ? "2" : t < 3 ? "1" : "GO!";
+    drawRivalTags(ctx, rivalTags());
     drawCountdown(ctx, label);
     drawSteerHints(ctx, 1);   // steer-zone ripples — every race
     return;

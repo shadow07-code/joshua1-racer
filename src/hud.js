@@ -769,6 +769,18 @@ export function drawRivalMarkers(ctx, marks) {
   }
 }
 
+// Each rival's temperament over its roof on the grid (tags: [{ sx, sy, text,
+// swatch }]): white on a dark plate, underlined in the car's colour.
+export function drawRivalTags(ctx, tags) {
+  for (const tg of tags) {
+    const w = tg.text.length * 4 - 1;
+    const x = Math.round(tg.sx - w / 2), y = Math.round(tg.sy);
+    rect(ctx, x - 2, y - 2, w + 4, 10, 0);
+    text(ctx, tg.text, x, y, 1, 1);
+    rect(ctx, x - 1, y + 6, w + 2, 1, tg.swatch);
+  }
+}
+
 // A paint-trading contact between two racers: a few sparks at the point they
 // touched, gone in a quarter of a second. Pinned to the spot, so no motion of
 // its own beyond the sparks. prog: 0 -> 1.
