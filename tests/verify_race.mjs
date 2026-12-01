@@ -2,7 +2,7 @@
 // and the launch, nitro (near misses, the slipstream, the tap), paint-trading
 // with rivals, three lives and the DNF, the finish line, the results and the
 // career ladder.
-globalThis.__EXTRA_EXPORTS = ["nextRace", "onNearMiss"];
+globalThis.__EXTRA_EXPORTS = ["nextRace", "onNearMiss", "applySoundChoice"];
 const H = await import("./harness.mjs");
 const { M, REC } = H;
 const { g, STATES } = M;
@@ -393,6 +393,109 @@ const car = (dz, dx, speed = 15) => {
   const dm0 = g.traffic.densityMul;
   g.player.z = g.race.length * 0.9; H.tick();
   add("H10 traffic gets busier toward the line", dm0 < RACE.raceDensityStart + 0.1 && g.traffic.densityMul > RACE.raceDensityEnd - 0.1, `${dm0.toFixed(2)} -> ${g.traffic.densityMul.toFixed(2)}`);
+}
+
+// ═══ J. THE SOUND OF SPEED: the last km, wind, the cruise, pass-bys, nitro, haptics ═
+{
+  const A = await import("../src/audio.js");
+  const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+  const buzzes = [];
+  navigator.vibrate = (pat) => { buzzes.push(pat); return true; };
+  setCareer(null);
+  start(); await flush(); settle(10); quietRoad();
+  const p = g.player, half = g.map.roadHalfWidth, L = g.race.length;
+  g.racers.length = 0;
+  // The last kilometre lifts the default MP3 a semitone (its playback rate).
+  const LIFT = Math.pow(2, 1 / 12);
+  const lifted0 = A.soundState().lift;
+  const log0 = H.AUDIO_LOG.length;
+  p.z = L - RACE.finalCallM - 3; quietRoad();
+  until(() => g.finalCalled, 60);
+  const ramp = H.AUDIO_LOG.slice(log0).find((e) => e.node.kind === "buffersrc" && e.param === "playbackRate" && e.m === "linearRampToValueAtTime");
+  add("J1 FINAL KM! lifts the default music a semitone (the MP3's playback rate glides up)",
+    lifted0 === 1 && g.finalCalled && !!ramp && Math.abs(ramp.a[0] - LIFT) < 1e-6 && Math.abs(A.soundState().lift - LIFT) < 1e-6,
+    `before ${lifted0}, ramp ${ramp && ramp.a[0]}, now ${A.soundState().lift}`);
+  // Paused and resumed in the last km, it comes back lifted.
+  H.key("p"); H.key("p", "keyup"); until(() => g.state === STATES.PAUSED);
+  const pausedLift = A.soundState().lift;
+  H.key("p"); H.key("p", "keyup"); until(() => g.state === STATES.RACE);
+  add("J2 ...and a pause there doesn't lose it: the music restarts lifted", g.state === STATES.RACE && pausedLift === 1 && Math.abs(A.soundState().lift - LIFT) < 1e-6,
+    `paused ${pausedLift}, resumed ${A.soundState().lift}`);
+  // The next race starts level.
+  start(); await flush();
+  add("J3 a new race starts with the music level again", A.soundState().lift === 1, String(A.soundState().lift));
+  // Wind: none standing still, a bed at top speed, more under nitro.
+  const still = A.soundState().wind;
+  settle(10); quietRoad(); g.racers.length = 0;
+  const cruise = A.soundState().wind;
+  g.player.nitro = 1; H.key("Enter"); H.key("Enter", "keyup"); until(() => g.player.boost > 0);
+  H.run(0.5);
+  const burning = A.soundState().wind;
+  add("J4 the wind: silent on the grid, a bed at top speed, louder while nitro burns", still === 0 && cruise > 0.02 && burning > cruise * 1.2,
+    `${still} / ${cruise.toFixed(4)} / ${burning.toFixed(4)}`);
+  // The engine eases back after a few seconds flat out, and comes straight
+  // forward when something happens (nitro).
+  H.run(4.5); quietRoad();
+  until(() => g.player.boost <= 0, 300);
+  H.run(10); quietRoad();
+  const eased = A.soundState().duck;
+  g.player.nitro = 1; H.key("Enter"); H.key("Enter", "keyup"); until(() => g.player.boost > 0);
+  H.run(0.6);
+  const back = A.soundState().duck;
+  add("J5 a long flat-out cruise eases the engine back; nitro brings it straight forward", eased < 0.8 && back > 0.95, `${eased.toFixed(3)} -> ${back.toFixed(3)}`);
+  // Nitro by ear: a full blast sweeps the music bus filter open from a muffle.
+  const sweepLog = H.AUDIO_LOG.filter((e) => e.node.kind === "filter" && e.param === "frequency" && e.m === "setValueAtTime" && e.a[0] === 380);
+  add("J6 lighting nitro sweeps the music from a muffle back open", sweepLog.length >= 1, String(sweepLog.length));
+  // A rival going past close by is heard, from its side; one far across is not.
+  start(); await flush(); settle(8); quietRoad();
+  const r = g.racers[0]; g.racers.length = 1;
+  p.x = laneX(2, half);
+  let n0 = H.audioCalls("sfxRivalPass").length;
+  Object.assign(r, { lane: 3, x: laneX(3, half), z: g.player.z - 8, speed: g.player.speed + 12, think: 9, boost: 0 });
+  r.passSide = -1;
+  until(() => r.z > g.player.z + 3, 120);
+  const heard = H.audioCalls("sfxRivalPass").slice(n0);
+  const fromRight = heard.length === 1 && heard[0][1] > 0;
+  g.player.x = laneX(0, half);
+  n0 = H.audioCalls("sfxRivalPass").length;
+  Object.assign(r, { lane: 4, x: laneX(4, half), z: g.player.z - 8, speed: g.player.speed + 12, think: 9 });
+  r.passSide = -1;
+  until(() => r.z > g.player.z + 3, 120);
+  const farHeard = H.audioCalls("sfxRivalPass").length - n0;
+  add("J7 a rival passing a lane over is heard going by, from its side; one four lanes over is not", fromRight && farHeard === 0,
+    `near ${heard.map((c) => c[1].toFixed(2)).join(",")}, far ${farHeard}`);
+  // Haptics: a crash, a takedown and a full blast buzz; a near miss doesn't;
+  // VIBRATE OFF silences it.
+  start(); settle(8); quietRoad(); g.racers.length = 0;
+  buzzes.length = 0;
+  M.onNearMiss(0, 99, 0);
+  const afterMiss = buzzes.length;
+  g.player.nitro = 1; H.key("Enter"); H.key("Enter", "keyup"); until(() => g.player.boost > 0);
+  const afterBlast = buzzes.length;
+  H.run(4.5); quietRoad();
+  car(10, 0, 5);
+  until(() => g.player.lives < 3, 60);
+  const afterCrash = buzzes.length;
+  M.applySoundChoice({ dataset: { buzz: "0" } });
+  const off0 = buzzes.length;
+  g.player.nitro = 1; g.player.boost = 0; H.run(2); H.key("Enter"); H.key("Enter", "keyup"); until(() => g.player.boost > 0);
+  const offAfter = buzzes.length;
+  M.applySoundChoice({ dataset: { buzz: "1" } });
+  add("J8 a crash and a full blast buzz the phone, a near miss doesn't, and VIBRATE OFF silences it",
+    afterMiss === 0 && afterBlast === 1 && afterCrash === 2 && offAfter === off0,
+    `miss ${afterMiss}, blast ${afterBlast}, crash ${afterCrash}, off ${offAfter - off0}`);
+  // ...and a takedown buzzes too (a double pulse).
+  start(); settle(10); quietRoad();
+  const q = g.player, v = g.racers[0]; g.racers.length = 1;
+  q.x = laneX(2, half);
+  Object.assign(v, { lane: 2, x: laneX(2, half) + 2 * HALF_X + 0.5, z: q.z, speed: q.speed, think: 9, knock: 0, boost: 0, invuln: 0 });
+  H.key("ArrowRight"); H.run(0.15); H.key("ArrowRight", "keyup");
+  car(v.z - q.z + 1.5, v.x - q.x, 5);
+  const b0 = buzzes.length, t0 = g.takedowns;
+  until(() => v.crashes > 0, 30);
+  const tdBuzz = buzzes.slice(b0).find((b) => Array.isArray(b));
+  add("J9 a takedown buzzes a double pulse", g.takedowns === t0 + 1 && !!tdBuzz, `takedowns ${g.takedowns - t0}, ${JSON.stringify(buzzes.slice(b0))}`);
+  delete navigator.vibrate;
 }
 
 // ═══ G. THE PIXEL FONT ══════════════════════════════════════════════════════

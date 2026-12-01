@@ -17,6 +17,7 @@ function noteHz(name, octave) {
 // ── Audio context ─────────────────────────────────────────────────────────────
 let ctx = null;
 let masterGain = null, musicGain = null, sfxGain = null;
+let musicFilt = null;        // a low-pass on the music bus, wide open except in a nitro sweep
 let muted = false, inited = false;
 
 let engineOsc = null, engineGain = null;
@@ -26,6 +27,11 @@ let currentMap = "city";
 let baseBPM = MUSIC.cityBPM;
 let bpmMultiplier = 1.0;     // 0.9 .. 1.1, set externally per speed
 let intensity = 0;
+// THE LAST KILOMETRE: the music lifts a semitone and runs ~6% faster (the
+// final-lap recipe). One ratio does both: the MP3's playback rate, and the
+// chiptune's note pitches and tempo. 1 = normal; reset whenever music stops.
+const LIFT = Math.pow(2, 1 / 12);
+let _lift = 1;
 let _musicTrack = 0;         // 0 = off, 1 = ambient, 2 = original chiptune
 export function getMusicTrack() { return _musicTrack; }
 export function setMusicTrack(n) {
@@ -83,7 +89,9 @@ export function initAudio() {
     ctx = new AC();
     masterGain = ctx.createGain(); masterGain.gain.value = muted ? 0 : 0.6;
     masterGain.connect(ctx.destination);
-    musicGain = ctx.createGain(); musicGain.gain.value = musicEnabled ? musicVol : 0; musicGain.connect(masterGain);
+    musicGain = ctx.createGain(); musicGain.gain.value = musicEnabled ? musicVol : 0;
+    musicFilt = ctx.createBiquadFilter(); musicFilt.type = "lowpass"; musicFilt.frequency.value = 20000; musicFilt.Q.value = 0.7;
+    musicGain.connect(musicFilt); musicFilt.connect(masterGain);
     sfxGain   = ctx.createGain(); sfxGain.gain.value   = sfxEnabled   ? sfxVol   : 0; sfxGain.connect(masterGain);
     inited = true;
     // Begin decoding the Track-1 MP3 now (works while the context is suspended)
@@ -139,6 +147,7 @@ function startMusic1File() {
   const src = ctx.createBufferSource();
   src.buffer = _music1Buffer;
   src.loop = true;                 // seamless loop for the whole race
+  src.playbackRate.value = _lift;  // (already lifted if it starts in the last km)
   const fade = ctx.createGain();   // per-source stage: a tape-stop fades THIS, never the channel
   src.connect(fade); fade.connect(musicGain);
   src.start();
@@ -237,7 +246,7 @@ const CHORDS_PER_BAR = ["C","F","G","C", "C","F","G","C",  "Am","F","G","C", "F"
 // ── Synth voices ──────────────────────────────────────────────────────────────
 function playSquare(name, oct, t, dur16, sixteenthSec, gain, detune = 0) {
   if (!ctx || name === "-") return;
-  const f = noteHz(name, oct); if (!f) return;
+  const f = noteHz(name, oct) * _lift; if (!f) return;
   const dur = dur16 * sixteenthSec * 0.94;
   const osc = ctx.createOscillator(); osc.type = "square"; osc.frequency.value = f; osc.detune.value = detune;
   const g = ctx.createGain();
@@ -250,7 +259,7 @@ function playSquare(name, oct, t, dur16, sixteenthSec, gain, detune = 0) {
 }
 function playTri(name, oct, t, dur16, sixteenthSec, gain) {
   if (!ctx || name === "-") return;
-  const f = noteHz(name, oct); if (!f) return;
+  const f = noteHz(name, oct) * _lift; if (!f) return;
   const dur = dur16 * sixteenthSec * 0.95;
   const osc = ctx.createOscillator(); osc.type = "triangle"; osc.frequency.value = f;
   const g = ctx.createGain();
@@ -382,7 +391,7 @@ function tickScheduler() {
   if (!ctx) return;
   // Only Track 2 (chiptune) is scheduled note-by-note; Track 1 is a file source
   // that loops itself, and the interval is never started for it.
-  const bpm = baseBPM * bpmMultiplier;
+  const bpm = baseBPM * bpmMultiplier * _lift;
   const sixteenthSec = (60 / bpm) / 4;
   scheduleAhead(ctx.currentTime, sixteenthSec, 0.4);
 }
@@ -408,6 +417,18 @@ export function startMusic(mapKind) {
 export function stopMusic() {
   if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
   stopMusic1File();                         // also halt the looping Track-1 file
+  _lift = 1;                                // a fresh start is never lifted
+}
+
+// Lift the music for the last kilometre (on = true), or drop it back. The MP3
+// glides there over a second; the chiptune's next notes come in lifted.
+export function setMusicLift(on) {
+  _lift = on ? LIFT : 1;
+  if (_music1Source && ctx) {
+    const r = _music1Source.playbackRate, t = ctx.currentTime;
+    r.cancelScheduledValues(t); r.setValueAtTime(r.value, t);
+    r.linearRampToValueAtTime(_lift, t + 1.0);
+  }
 }
 
 // THE WRECK — tape-stop the music: Track 1's playback rate sinks as it fades,
@@ -420,7 +441,7 @@ export function tapeStopMusic(dur = 0.9) {
   if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
   if (_music1Source && _music1Fade) {
     const r = _music1Source.playbackRate;
-    r.cancelScheduledValues(t); r.setValueAtTime(1, t);
+    r.cancelScheduledValues(t); r.setValueAtTime(r.value || 1, t);
     r.exponentialRampToValueAtTime(0.3, t + dur);
     const fg = _music1Fade.gain;
     fg.cancelScheduledValues(t); fg.setValueAtTime(1, t);
@@ -461,6 +482,47 @@ let _engineNitro = false;
 // Last-life "strain" — a detune wobble LFO patched onto the engine oscillators so
 // the motor sounds like it's labouring / about to give out on the final life.
 let _engineStrain = false, engineStrainLfo = null, engineStrainGain = null;
+// CRUISE: the auto-gas engine drones for three minutes, so after a few seconds
+// flat out it eases back (~-2.5 dB) to make room for the wind and the passes,
+// and comes forward again on any change (a launch, a crash, nitro).
+let _engDuck = 1, _cruiseT = 0, _lastEngT = 0;
+// WIND: a band-passed noise bed with a slow gust, rising with speed: silent
+// below half speed (100 km/h), full at top speed, brighter while nitro burns.
+let windSrc = null, windFilt = null, windGain = null, windGust = null, windLfo = null, windLfoGain = null;
+let _windTarget = 0;
+const WIND_VOL = 0.035;
+let windBuf = null;
+function getWindBuf() {
+  if (windBuf || !ctx) return windBuf;
+  const sr = ctx.sampleRate, n = Math.floor(sr * 2.3);    // not a whole second: no audible loop
+  windBuf = ctx.createBuffer(1, n, sr);
+  const d = windBuf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  return windBuf;
+}
+function startWind() {
+  if (!ctx || windSrc) return;
+  windSrc = ctx.createBufferSource(); windSrc.buffer = getWindBuf(); windSrc.loop = true;
+  windFilt = ctx.createBiquadFilter(); windFilt.type = "bandpass"; windFilt.frequency.value = 500; windFilt.Q.value = 0.7;
+  windGain = ctx.createGain(); windGain.gain.value = 0;
+  windGust = ctx.createGain(); windGust.gain.value = 1;
+  windLfo = ctx.createOscillator(); windLfo.type = "sine"; windLfo.frequency.value = 0.23;
+  windLfoGain = ctx.createGain(); windLfoGain.gain.value = 0.18;          // +-18% gusting
+  windLfo.connect(windLfoGain); windLfoGain.connect(windGust.gain);
+  windSrc.connect(windFilt); windFilt.connect(windGain); windGain.connect(windGust); windGust.connect(sfxGain);
+  windSrc.start(); windLfo.start();
+  _windTarget = 0;
+}
+function stopWind() {
+  if (!windSrc) return;
+  for (const n of [windSrc, windLfo]) { try { n.stop(); } catch {} }
+  for (const n of [windSrc, windFilt, windGain, windGust, windLfo, windLfoGain]) { try { n.disconnect(); } catch {} }
+  windSrc = windFilt = windGain = windGust = windLfo = windLfoGain = null;
+  _windTarget = 0;
+}
+// The sound state the race sets each frame (for the tests): the music lift,
+// the wind's target level, and how far the cruising engine has eased back.
+export function soundState() { return { lift: _lift, wind: _windTarget, duck: _engDuck }; }
 
 // ── Engine styles ─────────────────────────────────────────────────────────────
 // Three selectable engine "voices" so different tastes are covered. Each defines
@@ -498,11 +560,14 @@ export function startEngine() {
   engineOscSub.connect(engineGainSub); engineGainSub.connect(sfxGain);
   engineOsc.start(); engineOsc2.start(); engineOscSub.start();
   _engineNitro = false;
+  _engDuck = 1; _cruiseT = 0; _lastEngT = 0;
+  startWind();
   // Fresh engine = no strain yet; the LFO refs are gone with the old oscillators,
   // so clear the flag and let the per-frame assert re-apply it if still needed.
   _engineStrain = false; engineStrainLfo = null; engineStrainGain = null;
 }
 export function stopEngine() {
+  stopWind();
   if (!engineOsc) return;
   if (engineStrainLfo) { try { engineStrainLfo.stop(); } catch {} try { engineStrainLfo.disconnect(); } catch {} }
   if (engineStrainGain) { try { engineStrainGain.disconnect(); } catch {} }
@@ -563,9 +628,23 @@ export function setEngine(speed01) {
   if (!_engineNitro) {
     engineFilt.frequency.setTargetAtTime(st.filtBase + st.filtRange * curve, t, 0.08);
   }
-  const vol = (st.gBase + st.gRange * curve) * engineBoost();
+  // Cruising flat out for a few seconds: ease the engine back (slowly), and
+  // bring it straight forward again the moment anything changes.
+  const dtc = _lastEngT ? Math.max(0, Math.min(0.1, t - _lastEngT)) : 0;
+  _lastEngT = t;
+  _cruiseT = s >= 0.97 && !_engineNitro ? _cruiseT + dtc : 0;
+  const duckTo = _cruiseT > 3 ? 0.75 : 1;
+  _engDuck += (duckTo - _engDuck) * Math.min(1, dtc / (duckTo < _engDuck ? 2.5 : 0.25));
+  const vol = (st.gBase + st.gRange * curve) * engineBoost() * _engDuck;
   engineGain.gain.setTargetAtTime(vol, t, 0.06);
   engineGainSub.gain.setTargetAtTime(vol * st.subRatio, t, 0.06);
+  // The wind: nothing below half speed, full at the top, more under nitro.
+  if (windGain) {
+    const w = Math.max(0, Math.min(1, (speed01 - 0.5) / 0.5));
+    _windTarget = WIND_VOL * w * w * (_engineNitro ? 1.35 : 1);
+    windGain.gain.setTargetAtTime(_windTarget, t, 0.25);
+    windFilt.frequency.setTargetAtTime(450 + 900 * w + (_engineNitro ? 600 : 0), t, 0.25);
+  }
 }
 // THE WRECK — the engine dies with the run: its pitch sags to a third and the
 // voice fades out over `dur`. stopEngine() at the results removes it as usual.
@@ -577,10 +656,12 @@ export function engineWindDown(dur = 0.9) {
     f.cancelScheduledValues(t); f.setValueAtTime(v, t);
     f.exponentialRampToValueAtTime(Math.max(12, v * 0.35), t + dur);
   }
-  for (const gn of [engineGain, engineGainSub]) {
+  for (const gn of [engineGain, engineGainSub, windGain]) {
+    if (!gn) continue;
     gn.gain.cancelScheduledValues(t); gn.gain.setValueAtTime(gn.gain.value, t);
     gn.gain.linearRampToValueAtTime(0, t + dur);
   }
+  _windTarget = 0;
 }
 
 export function setEngineNitro(on) {
@@ -588,6 +669,7 @@ export function setEngineNitro(on) {
   _engineNitro = on;
   const t = ctx.currentTime;
   if (on) {
+    musicSweep();
     // Aggressive but no longer harsh: lower ceiling (2200, was 2600) + softer Q
     // (2.0, was 2.6) keep the nitrous snarl exciting without the ear-splitting rasp.
     engineFilt.frequency.setTargetAtTime(2200, t, 0.08);
@@ -599,6 +681,17 @@ export function setEngineNitro(on) {
     // restoring the current style's resonance.
     engineFilt.Q.setTargetAtTime(ENGINE_STYLES[_engineStyle].q, t, 0.15);
   }
+}
+
+// NITRO BY EAR: the instant a burn lights, the music is sucked into a muffled
+// low-pass and sweeps back open over ~0.65 s under the engine's snarl. Not on
+// every tap of a hold burn (once per 1.5 s at most).
+function musicSweep() {
+  if (!ctx || !musicFilt || !throttle("musicsweep", 1500)) return;
+  const f = musicFilt.frequency, t = ctx.currentTime;
+  f.cancelScheduledValues(t);
+  f.setValueAtTime(380, t);
+  f.exponentialRampToValueAtTime(20000, t + 0.65);
 }
 
 export function sfxAccelAccent() {
@@ -824,6 +917,37 @@ export function sfxWhoosh(tight = 0.5, pan = 0) {
   g.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
   src.connect(bp); bp.connect(g); g.connect(sfxOut(pan));
   src.start(t); src.stop(t + 0.21);
+}
+
+// A RIVAL GOING PAST, close by: not the traffic whoosh but a racing engine's
+// note that drops as the car crosses your row (a faked Doppler; Web Audio no
+// longer does one) with a breath of air, panned to its side. `k` 0..1 = how
+// fast it went by (louder, a wider drop).
+export function sfxRivalPass(pan = 0, k = 1) {
+  if (!ctx || !throttle("rivalpass", 250)) return;
+  const t = ctx.currentTime;
+  const s = Math.max(0.3, Math.min(1, k));
+  const out = sfxOut(pan);
+  const o = ctx.createOscillator(); o.type = "sawtooth";
+  o.frequency.setValueAtTime(240, t);
+  o.frequency.exponentialRampToValueAtTime(240 / (1.18 + 0.22 * s), t + 0.34);
+  const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.Q.value = 0.8;
+  lp.frequency.setValueAtTime(1900, t);
+  lp.frequency.exponentialRampToValueAtTime(520, t + 0.38);
+  const g = ctx.createGain(); g.gain.value = 0;
+  g.gain.linearRampToValueAtTime(0.10 * s, t + 0.05);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+  o.connect(lp); lp.connect(g); g.connect(out);
+  o.start(t); o.stop(t + 0.45);
+  const n = ctx.createBufferSource(); n.buffer = getNoiseBuf();
+  const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.Q.value = 0.9;
+  bp.frequency.setValueAtTime(1500, t);
+  bp.frequency.exponentialRampToValueAtTime(480, t + 0.34);
+  const ng = ctx.createGain(); ng.gain.value = 0;
+  ng.gain.linearRampToValueAtTime(0.06 * s, t + 0.04);
+  ng.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+  n.connect(bp); bp.connect(ng); ng.connect(out);
+  n.start(t); n.stop(t + 0.38);
 }
 
 // HEARTBEAT — a low "lub-dub" for the last-life tension state. Two soft sine

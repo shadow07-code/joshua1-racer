@@ -214,6 +214,7 @@ export const RACE = {
   takedownNitro: 0.35,      // tank a takedown is worth
   finalCallM: 1000,         // "FINAL KM!" this far from the line
   markerRange: 90,          // a rival this far behind (and off screen) gets a marker
+  passSoundPx: 48,          // a rival crossing your row this close (about two lanes) is heard going by
   finishCoast: 2.2,         // s of driving on past the line before the results
   biomeLenM: 3000,          // a zone change every 3 km
   // Tension/release pacing: traffic spacing breathes ±densityWaveAmp around the

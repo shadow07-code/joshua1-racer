@@ -14,8 +14,8 @@ import {
   initInput, getInput, consumePress, consumeAnyPress, clearPresses, releaseAllInput,
 } from "./input.js";
 import {
-  initAudio, resumeAudio, suspendAudio, startMusic, stopMusic, setMusicIntensity, setMusicTempoFactor,
-  playFlourish, tapeStopMusic, engineWindDown,
+  initAudio, resumeAudio, suspendAudio, startMusic, stopMusic, setMusicIntensity, setMusicTempoFactor, setMusicLift,
+  playFlourish, tapeStopMusic, engineWindDown, sfxRivalPass,
   startEngine, setEngine, stopEngine, setEngineNitro, setEngineStrain, getEngineStyle, setEngineStyle,
   sfxAccelAccent, sfxPickup, sfxCrash, sfxBump, sfxCombo, sfxComboTier, sfxChainBank,
   sfxWhoosh, sfxPerfect, sfxHeartbeat, sfxLightsOn,
@@ -148,6 +148,7 @@ const SFX_KEY = "joshua1.sfx";
 const TRACK_KEY = "joshua1.musicTrack";     // "0" | "1" | "2"
 const ENGINE_KEY = "joshua1.engineStyle";   // "0" | "1" | "2"
 
+const BUZZ_KEY = "joshua1.vibrate";         // "1" | "0" (default on, where the phone can)
 function loadToggle(key) { try { const v = localStorage.getItem(key); return v === null ? true : v === "1"; } catch { return true; } }
 function saveToggle(key, on) { try { localStorage.setItem(key, on ? "1" : "0"); } catch {} }
 // Default music = Track 1 ("The Final Bend"): a brand-new player (no saved
@@ -206,6 +207,9 @@ function refreshSoundControls() {
     cont.querySelectorAll("[data-engine]").forEach(btn => {
       btn.classList.toggle("active", parseInt(btn.dataset.engine) === getEngineStyle());
     });
+    cont.querySelectorAll("[data-buzz]").forEach(btn => {
+      btn.classList.toggle("active", (btn.dataset.buzz === "1") === buzzOn);
+    });
   }
 }
 
@@ -217,7 +221,7 @@ function toggleMusic() {
   if (turningOn) {
     if (getMusicTrack() === 0) { setMusicTrack(1); saveTrack(1); }
     setMusicEnabled(true); applyMix();
-    if (g.state === STATES.RACE) startMusic(g.map.music);
+    if (g.state === STATES.RACE) startRaceMusic();
   } else {
     setMusicEnabled(false); applyMix();
     stopMusic();
@@ -229,6 +233,21 @@ function toggleSfx() {
   const on = !isSfxEnabled();
   setSfxEnabled(on); saveToggle(SFX_KEY, on);
   refreshAudioButtons(); refreshSoundControls();
+}
+
+// HAPTICS: a short buzz for the big moments only (a crash, a takedown, a full
+// blast; never the frequent near misses). Phones with the Vibration API only
+// (Android; iOS Safari has none): the pause menu's VIBRATE row turns it off,
+// and is hidden where it couldn't do anything.
+let buzzOn = loadToggle(BUZZ_KEY);
+const canBuzz = () => typeof navigator !== "undefined" && typeof navigator.vibrate === "function";
+function buzz(pattern) {
+  if (!buzzOn || !canBuzz()) return;
+  try { navigator.vibrate(pattern); } catch {}
+}
+{
+  const row = document.getElementById("buzz-row");
+  if (row && !canBuzz()) row.style.display = "none";
 }
 
 // Restore persisted preferences.
@@ -280,7 +299,7 @@ function applySoundChoice(btn) {
       setMusicEnabled(true); applyMix();
       // Live race → the map's track; title → a preview. (Paused: context is
       // suspended, so resume restarts the chosen track.)
-      if (g.state === STATES.RACE) startMusic(g.map.music);
+      if (g.state === STATES.RACE) startRaceMusic();
       else if (g.state !== STATES.PAUSED) startMusic("city");
     } else {
       setMusicEnabled(false); applyMix();
@@ -289,6 +308,10 @@ function applySoundChoice(btn) {
   if (btn.dataset.engine !== undefined) {
     const style = parseInt(btn.dataset.engine);
     setEngineStyle(style); saveEngine(style);   // rebuilds the engine live if it's running
+  }
+  if (btn.dataset.buzz !== undefined) {
+    buzzOn = btn.dataset.buzz === "1"; saveToggle(BUZZ_KEY, buzzOn);
+    if (buzzOn) buzz(25);                      // a taste of it
   }
   refreshAudioButtons();
   refreshSoundControls();
@@ -308,6 +331,13 @@ soundControls.addEventListener("click", onCycleClick);
 if (pauseSound) pauseSound.addEventListener("click", onSndClick);
 
 function ensureAudio() { initAudio(); resumeAudio(); applyMix(); }
+// The race's music from the top: in the last kilometre it comes back lifted.
+function startRaceMusic() {
+  startMusic(g.map.music);
+  const last = !!(g.finalCalled && !g.finished);
+  setMusicIntensity(last ? 2 : 0);
+  if (last) setMusicLift(true);
+}
 function stopAllLoopingSfx() { stopEngine(); setEngineNitro(false); }
 
 // Pause/resume helpers — pausing silences music + engine (and suspends the audio
@@ -329,8 +359,7 @@ function resumeGame() {
   if (g.state !== STATES.PAUSED) return;
   g.state = g.prevState || STATES.RACE;
   if (g.state === STATES.RACE) {
-    startMusic(g.map.music);
-    setMusicIntensity(0);
+    startRaceMusic();
     startEngine();
     if (g.player && g.player.boost > 0) setEngineNitro(true);
   }
@@ -502,6 +531,7 @@ function fireNitro() {
   g.hitStop = Math.max(g.hitStop, 0.08);
   callout("FULL BLAST!", 1.2);
   sfxNitrous();
+  buzz(30);
   setEngineNitro(true);
 }
 
@@ -578,6 +608,7 @@ function rivalCrashed(r) {
     g.takedowns += 1;
     callout("TAKEDOWN!", 1.4, true);
     sfxChainBank(4);
+    buzz([20, 50, 25]);
     addNitro(RACE.takedownNitro);
   }
 }
@@ -590,6 +621,7 @@ function raceEnv() {
 // that was the third (the race is over: the wreck plays, then a DNF).
 function takeHit() {
   sfxCrash();
+  buzz(45);
   // The crash BEAT — a red screen pop plus a shard burst pinned to the car. The
   // hit-stop is added by the caller only when the race continues.
   g.crashFx = RACE.crashFxDur;
@@ -670,8 +702,7 @@ function beginCountdown() {
 }
 
 function beginRace() {
-  startMusic(g.map.music);
-  setMusicIntensity(0);
+  startRaceMusic();
   startEngine();              // safe no-op if already running (e.g. from countdown)
   g.player.raceTime = 0;
   g.raceTime = 0;
@@ -883,6 +914,16 @@ function updateRace(dt) {
   updateTraffic(g.traffic, dt, p.z, g.map, { playerX: p.x, onNearMiss }, 0, false);
   updateRacers(g.racers, dt, raceEnv());
   resolveBumps(field, onBump, g.map.roadHalfWidth, dt);
+  // A rival going past you (or you past it) within a lane or two: its engine
+  // note drops as it crosses your row, from its side.
+  for (const r of g.racers) {
+    const side = r.z >= p.z ? 1 : -1;
+    if (r.passSide && side !== r.passSide && !g.finished && Math.abs(r.x - p.x) < RACE.passSoundPx) {
+      const closing = Math.abs(r.speed - p.speed);
+      if (closing > 2) sfxRivalPass(panFor(r.x), closing / 12);
+    }
+    r.passSide = side;
+  }
 
   // The engine snarls while nitro burns (a blast or a hold) and drops it after.
   const burning = p.boost > 0 || p.nitroHold;
@@ -948,6 +989,7 @@ function updateRace(dt) {
     g.finalCalled = true;
     callout("FINAL KM!", 1.6, true);
     setMusicIntensity(2);
+    setMusicLift(true);
   }
   if (!g.finished && p.z >= g.race.length) crossLine();
   if (g.finished) {
