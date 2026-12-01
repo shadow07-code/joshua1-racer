@@ -380,8 +380,10 @@ const car = (dz, dx, speed = 15) => {
   };
   add("H7 a rival closing from off the bottom of the screen gets a marker in its colour", at(-60) === 1);
   add("H8 ...but not once you can see it, nor when it's far back", at(-20) === 0 && at(-150) === 0);
-  // The pack comes back to you, and waits for you.
+  // The pack comes back to you, and waits for you (once the field has sorted
+  // itself out after GO: section I).
   settle(10); quietRoad(); w.boost = 0;
+  g.raceTime = Math.max(g.raceTime, RACE.bandWarmup + RACE.bandBlend + 1);
   Object.assign(w, { z: g.player.z - 260, speed: PHYS.maxSpeed * w.pace, think: 9 });
   H.run(8);
   const behind = w.speed / (PHYS.maxSpeed * w.pace);
@@ -393,6 +395,52 @@ const car = (dz, dx, speed = 15) => {
   const dm0 = g.traffic.densityMul;
   g.player.z = g.race.length * 0.9; H.tick();
   add("H10 traffic gets busier toward the line", dm0 < RACE.raceDensityStart + 0.1 && g.traffic.densityMul > RACE.raceDensityEnd - 0.1, `${dm0.toFixed(2)} -> ${g.traffic.densityMul.toFixed(2)}`);
+}
+
+// ═══ I. FAIR CATCH-UP: out of sight, not at the start, not after a crash, not late ═
+{
+  setCareer(null);
+  start(); settle(4); quietRoad();
+  const p = g.player, half = g.map.roadHalfWidth, L = g.race.length;
+  const w = g.racers[0]; g.racers.length = 1;
+  // The pack-racing factor on the rival's top speed with it `dz` m from you.
+  const bandAt = (dz) => {
+    Object.assign(w, { z: p.z + dz, x: laneX(0, half), lane: 0, speed: PHYS.maxSpeed * w.pace, think: 9, boost: 0, band: NaN });
+    until(() => !Number.isNaN(w.band));
+    return w.band;
+  };
+  const full = 1 + RACE.bandBehind;
+  const near = (a, b) => Math.abs(a - b) < 0.004;
+  const early = [bandAt(-200), bandAt(280)];
+  add("I1 no catch-up at all while the field sorts itself out after GO", g.raceTime < RACE.bandWarmup && early[0] === 1 && early[1] === 1, early.join(" / "));
+  g.raceTime = RACE.bandWarmup + RACE.bandBlend / 2;
+  const blend = bandAt(-200);
+  g.raceTime = 60;
+  const close = [bandAt(-8), bandAt(-RACE.bandBehindFrom + 1)], back = [bandAt(-70), bandAt(-200)];
+  add("I2 ...then it blends in: nothing for a rival right on your tail, a few % for one well back",
+    near(blend, 1 + RACE.bandBehind / 2) && close.every((b) => b === 1) && back[0] > 1 && near(back[1], full),
+    `blend ${blend.toFixed(3)}, close ${close.join("/")}, back ${back.map((b) => b.toFixed(3)).join("/")}`);
+  // A rival that crashes gets no push for a while: a takedown stays a takedown.
+  quietRoad();
+  Object.assign(w, { z: p.z + 30, x: laneX(0, half), lane: 0, speed: p.speed, think: 9, invuln: 0, boost: 0 });
+  car(w.z - p.z + 2, w.x - p.x, 5);
+  const c0 = w.crashes;
+  until(() => w.crashes > c0, 60);
+  const off = w.bandOff;
+  const during = bandAt(-200);
+  H.run(RACE.bandCrashOff + 0.3); quietRoad();
+  const after = bandAt(-200);
+  add("I3 a rival that has just crashed gets no catch-up push for a few seconds", w.crashes > c0 && off > RACE.bandCrashOff - 0.2 && during === 1 && near(after, full),
+    `crashed ${w.crashes > c0}, off ${off.toFixed(2)}, during ${during}, after ${after.toFixed(3)}`);
+  // The last fifth is yours: the push fades out, though a leader still eases off.
+  const at = (frac, dz) => { p.z = L * frac; quietRoad(); return bandAt(dz); };
+  const before = at(RACE.bandLateFrom - 0.01, -200);
+  const fading = at((RACE.bandLateFrom + RACE.bandLateTo) / 2, -200);
+  const gone = at(RACE.bandLateTo + 0.01, -200);
+  const lead = at(0.9, 280);
+  add("I4 over the last fifth of the race the push fades out (a late lead is yours), while a leader still eases off",
+    near(before, full) && near(fading, 1 + RACE.bandBehind / 2) && gone === 1 && lead < 1,
+    `before ${before.toFixed(3)}, fading ${fading.toFixed(3)}, gone ${gone}, leader ${lead.toFixed(3)}`);
 }
 
 // ═══ J. THE SOUND OF SPEED: the last km, wind, the cruise, pass-bys, nitro, haptics ═

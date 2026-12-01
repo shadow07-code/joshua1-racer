@@ -13,7 +13,8 @@
 // and is culled 50 m behind), so a rival outside that window races an empty
 // road. It is simulated abstractly there instead: a small weaving penalty and
 // the odd "incident" slowdown, so a rival out of sight neither escapes nor
-// stalls. A mild catch-up keeps the pack within a few hundred metres.
+// stalls. A mild catch-up keeps the pack within a few hundred metres (fairly:
+// never at the start, after a rival's crash, or in the last fifth).
 import { PHYS, RACE } from "../config.js";
 import { project } from "../road.js";
 import { drawSpriteNN, drawShadowNN, rect } from "../render.js";
@@ -47,6 +48,8 @@ export function makeRacer({ id, name, carId, sprite, swatch, z, lane, halfRoad, 
     boost: 0,                        // seconds of nitro left
     draft: 0,                        // slipstream strength this frame, 0..1
     invuln: 0,                       // after a crash: ghosts through traffic, blinks
+    bandOff: 0,                      // after a crash: s with no catch-up push
+    band: 1,                         // this frame's pack-racing factor on its top speed
     knock: 0,                        // lateral shove still to play out (px)
     crashes: 0,
     nmSeen: new WeakSet(),           // traffic it has already scored a near miss off
@@ -131,7 +134,13 @@ function decide(r, env, all) {
 export function updateRacers(racers, dt, env) {
   const half = env.map.roadHalfWidth;
   const all = [...racers, env.player];
+  // How much of the pack-racing push is on this frame: none while the field
+  // sorts itself out after GO, then blended in; faded out over the last fifth.
+  const warm = clamp01((env.t - RACE.bandWarmup) / RACE.bandBlend);
+  const prog = env.player.z / env.raceLen;
+  const late = 1 - clamp01((prog - RACE.bandLateFrom) / (RACE.bandLateTo - RACE.bandLateFrom));
   for (const r of racers) {
+    if (r.bandOff > 0) r.bandOff = Math.max(0, r.bandOff - dt);
     if (env.t < r.launch) continue;                       // still on the line
     // ── Lane choice + lateral motion ──
     r.think -= dt;
@@ -168,9 +177,12 @@ export function updateRacers(racers, dt, env) {
     // ── Speed ──
     const gap = r.z - env.player.z;
     // PACK RACING: well behind you it pushes on, well ahead it eases off, by a
-    // few % growing with the distance — the race keeps coming back to you.
-    const band = gap > RACE.bandAheadFrom ? 1 - RACE.bandAhead * clamp01((gap - RACE.bandAheadFrom) / RACE.bandRange)
-               : gap < -RACE.bandBehindFrom ? 1 + RACE.bandBehind * clamp01((-gap - RACE.bandBehindFrom) / RACE.bandRange) : 1;
+    // few % growing with the distance — the race keeps coming back to you. No
+    // push just after its own crash, nor late in the race.
+    const push = r.bandOff > 0 ? 0 : warm * late;
+    const band = gap > RACE.bandAheadFrom ? 1 - warm * RACE.bandAhead * clamp01((gap - RACE.bandAheadFrom) / RACE.bandRange)
+               : gap < -RACE.bandBehindFrom ? 1 + push * RACE.bandBehind * clamp01((-gap - RACE.bandBehindFrom) / RACE.bandRange) : 1;
+    r.band = band;
     // Out of your sight (beyond the top of the screen or below the bottom) the
     // race is simulated abstractly: traffic only exists in a window round YOUR
     // car, so a rival far ahead would meet it spawning right in front of it. It
@@ -207,6 +219,7 @@ export function updateRacers(racers, dt, env) {
         r.invuln = 1.4;
         r.boost = 0;
         r.crashes++;
+        r.bandOff = RACE.bandCrashOff;
         const side = r.x > hit.x ? 1 : -1;
         r.knock = side * RACE.crashShovePx;
         knockCar(hit, -side, r.z < hit.z);
