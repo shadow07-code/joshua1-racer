@@ -4,6 +4,7 @@ import { drawSpriteNN, drawShadowNN, disc, rect } from "../render.js";
 import { roadCenterX, headlightsLit } from "../road.js";
 import { selectedSprite } from "../garage.js";
 import { carAccel } from "./racers.js";
+import { airHeight, airScale } from "./ramps.js";
 
 // Player car scale. Nudged to 1.05 (+5%) per request so the Ferrari reads a
 // touch larger on screen. This is a small UPSCALE via nearest-neighbour
@@ -161,13 +162,17 @@ export function drawPlayer(ctx, p, map) {
   const halfW = 10 * PLAYER_SCALE / 2;   // 5.25 at 1.05× (sprite blits ~11px wide)
   const halfH = 15 * PLAYER_SCALE / 2;   // 7.875 at 1.05× (~16px tall)
   const cxp = (cx + p.x) | 0;
+  // IN THE AIR (a ramp): the car rises off its shadow and grows a little.
+  const lift = airHeight(p), sc = airScale(p, PLAYER_SCALE);
+  const aw = 10 * sc / 2, ah = 15 * sc / 2;
   // NITROUS flames blasting from the twin exhausts (behind the car).
-  if (p.boost > 0 || p.nitroHold) drawNitroFlames(ctx, cxp, (PLAYER_Y + halfH) | 0);
-  // The car's cast shadow (render.js SUN), then the car itself — always
-  // straight (no steering lean).
+  if (p.boost > 0 || p.nitroHold) drawNitroFlames(ctx, cxp, (PLAYER_Y + ah - lift) | 0);
+  // The car's cast shadow (render.js SUN), on the road, then the car itself —
+  // always straight (no steering lean).
   const spr = selectedSprite();
   drawShadowNN(ctx, spr, cx + p.x - halfW + wobble, PLAYER_Y - halfH, PLAYER_SCALE);
-  drawSpriteNN(ctx, spr, cx + p.x - halfW + wobble, PLAYER_Y - halfH, PLAYER_SCALE);
+  drawSpriteNN(ctx, spr, cx + p.x - aw + wobble, PLAYER_Y - ah - lift, sc);
+  if (lift > 0) return;                  // no fence sparks in the air
   // (No combo glow around the car — the red/orange underglow + exhaust streaks
   // read as clutter against the sprite. The COMBO xN banner carries that
   // feedback instead. Nitrous shows as its exhaust flames, nothing more.)
@@ -203,11 +208,12 @@ export function drawPlayer(ctx, p, map) {
 export function drawPlayerLights(ctx, p, map, ns) {
   if (!headlightsLit(ns)) return;
   if (invulnHidden(p)) return;
-  const halfW = 10 * PLAYER_SCALE / 2, halfH = 15 * PLAYER_SCALE / 2;
+  const sc = airScale(p, PLAYER_SCALE);
+  const halfW = 10 * sc / 2, halfH = 15 * sc / 2;
   const spriteX = Math.round(roadCenterX(map, p.z, p.x, 0) + p.x - halfW);
   const spriteW = Math.max(1, Math.round(halfW * 2));
   // Row 13 of the 15-row Ferrari is its quad taillights; scale to the blit.
-  const ly = Math.round(PLAYER_Y - halfH + 13 * PLAYER_SCALE);
+  const ly = Math.round(PLAYER_Y - halfH - airHeight(p) + 13 * sc);
   rect(ctx, spriteX + 2, ly, 2, 2, 9);
   rect(ctx, spriteX + spriteW - 4, ly, 2, 2, 9);
   rect(ctx, spriteX + 2, ly, 1, 1, 5);               // hot filament core

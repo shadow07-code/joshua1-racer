@@ -950,6 +950,48 @@ export function sfxRivalPass(pan = 0, k = 1) {
   n.start(t); n.stop(t + 0.38);
 }
 
+// RAMP TAKE-OFF: a hop of tone and a rising rush of air.
+export function sfxJump() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(); o.type = "triangle";
+  o.frequency.setValueAtTime(220, t);
+  o.frequency.exponentialRampToValueAtTime(520, t + 0.22);
+  const g = ctx.createGain(); g.gain.value = 0;
+  g.gain.linearRampToValueAtTime(0.12, t + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+  o.connect(g); g.connect(sfxGain);
+  o.start(t); o.stop(t + 0.32);
+  const src = ctx.createBufferSource(); src.buffer = getNoiseBuf();
+  const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.Q.value = 1;
+  bp.frequency.setValueAtTime(500, t);
+  bp.frequency.exponentialRampToValueAtTime(2200, t + 0.25);
+  const ng = ctx.createGain(); ng.gain.value = 0;
+  ng.gain.linearRampToValueAtTime(0.1, t + 0.03);
+  ng.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+  src.connect(bp); bp.connect(ng); ng.connect(sfxGain);
+  src.start(t); src.stop(t + 0.32);
+}
+// LANDING: a low suspension thump with a scuff of tyres.
+export function sfxLand() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(); o.type = "sine";
+  o.frequency.setValueAtTime(140, t);
+  o.frequency.exponentialRampToValueAtTime(48, t + 0.16);
+  const g = ctx.createGain(); g.gain.value = 0;
+  g.gain.linearRampToValueAtTime(0.3, t + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+  o.connect(g); g.connect(sfxGain);
+  o.start(t); o.stop(t + 0.22);
+  const src = ctx.createBufferSource(); src.buffer = getNoiseBuf();
+  const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900;
+  const ng = ctx.createGain(); ng.gain.value = 0.12;
+  ng.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+  src.connect(lp); lp.connect(ng); ng.connect(sfxGain);
+  src.start(t); src.stop(t + 0.14);
+}
+
 // HEARTBEAT — a low "lub-dub" for the last-life tension state. Two soft sine
 // thumps (the second lower + quieter), each dropping in pitch like a real beat.
 // Paced from the game loop (~1s apart), it makes the final life feel urgent.

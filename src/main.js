@@ -15,7 +15,7 @@ import {
 } from "./input.js";
 import {
   initAudio, resumeAudio, suspendAudio, startMusic, stopMusic, setMusicIntensity, setMusicTempoFactor, setMusicLift,
-  playFlourish, tapeStopMusic, engineWindDown, sfxRivalPass,
+  playFlourish, tapeStopMusic, engineWindDown, sfxRivalPass, sfxJump, sfxLand,
   startEngine, setEngine, stopEngine, setEngineNitro, setEngineStrain, getEngineStyle, setEngineStyle,
   sfxAccelAccent, sfxPickup, sfxCrash, sfxBump, sfxCombo, sfxComboTier, sfxChainBank,
   sfxWhoosh, sfxPerfect, sfxHeartbeat, sfxLightsOn,
@@ -39,6 +39,7 @@ import {
 import { RACES, raceById, getCareer, selectRace, recordResult } from "./career.js";
 import { dailyRace, getDaily, recordDaily, shareLine } from "./dailyrace.js";
 import { updateSmoke, drawSmoke } from "./entities/smoke.js";
+import { makeRampSystem, updateRamps, rampUnder, startJump, updateAir, drawRamps } from "./entities/ramps.js";
 import { makeScenerySystem, updateScenery, drawScenery } from "./scenery.js";
 import {
   drawTitleScreen, drawPaused, drawCountdown, drawTutorialOverlay, drawSteerHints, drawShieldMsg,
@@ -430,6 +431,7 @@ function newRaceSetup() {
   g.traffic.keep = RACE.raceKeep[0] + RACE.raceKeep[1] * tr;
   g.traffic.nextRowZ = RACE.firstTrafficZ;              // a clean launch off the grid
   g.racers = makeField(g.race, g.map);
+  g.ramps = makeRampSystem();
   g.order = standings([g.player, ...g.racers]);
   g.place = g.order.indexOf(g.player) + 1;
   g.scenery = makeScenerySystem();
@@ -622,7 +624,19 @@ function rivalCrashed(r) {
 }
 
 function raceEnv() {
-  return { t: g.raceTime, traffic: g.traffic, map: g.map, player: g.player, raceLen: g.race.length, onCrash: rivalCrashed };
+  return { t: g.raceTime, traffic: g.traffic, map: g.map, player: g.player, raceLen: g.race.length, onCrash: rivalCrashed, ramps: g.ramps };
+}
+
+// Back on the ground after a ramp: a thump, and nitro for the air, more for
+// every car you flew over. (Land ON a car and the next check is a crash.)
+function landed() {
+  const p = g.player, n = p.airOver || 0;
+  p.airOver = 0;
+  sfxLand();
+  buzz(20);
+  if (g.finished) return;
+  addNitro(RACE.rampNitro + RACE.rampNitroPerCar * n);
+  callout(n ? "BIG AIR!" : "AIR!", 1.0, n > 0, 0);
 }
 
 // Take a hit from traffic: lose a life, the chain and the nitro. Returns true if
@@ -949,10 +963,25 @@ function updateRace(dt) {
   if (kmh > g.topSpeedKmh) g.topSpeedKmh = kmh;
   if (p.boost <= 0) addNitro(dt * RACE.nitroDraftRate * p.draft);
 
-  // ── Traffic, then the rivals, then contact between racers ──
+  // ── RAMPS ── run over one and you take off; in the air nothing on the road
+  // can touch you, and every car that passes under you counts on landing.
+  updateRamps(g.ramps, p.z, g.traffic, g.map, g.race.length);
+  if (p.air > 0) {
+    for (const c of g.traffic.list) {
+      if (c.smashed || c.flownBy === p) continue;
+      if (c.z < p.z && c.z > p.z - 10 && Math.abs(c.x - p.x) < 12) { c.flownBy = p; p.airOver = (p.airOver || 0) + 1; }
+    }
+    if (updateAir(p, dt)) landed();
+  } else if (!g.finished && rampUnder(g.ramps, p)) {
+    startJump(p, p.speed);
+    p.airOver = 0;
+    sfxJump();
+  }
+
+  // ── Traffic, then the rivals, then contact between racers (not in the air) ──
   updateTraffic(g.traffic, dt, p.z, g.map, { playerX: p.x, onNearMiss }, 0, false);
   updateRacers(g.racers, dt, raceEnv());
-  resolveBumps(field, onBump, g.map.roadHalfWidth, dt);
+  resolveBumps(field.filter((c) => !(c.air > 0)), onBump, g.map.roadHalfWidth, dt);
   // A rival going past you (or you past it) within a lane or two: its engine
   // note drops as it crosses your row, from its side.
   for (const r of g.racers) {
@@ -992,8 +1021,9 @@ function updateRace(dt) {
   updateScenery(g.scenery, p.z, g.map, dt, SPAWN.sceneryPerMeter, speed01, g.biome);
   updateSmoke(p, dt);
 
-  // ── Crashing into traffic ── (a rival is never a crash: resolveBumps)
-  if (!g.finished && p.invuln <= 0) {
+  // ── Crashing into traffic ── (a rival is never a crash: resolveBumps; in
+  // the air you fly over it all)
+  if (!g.finished && p.invuln <= 0 && !(p.air > 0)) {
     const t = checkTrafficHit(g.traffic, playerBox(p));
     if (t) {
       applyCollisionLoss(p, 0.55, 1.5);
@@ -1082,6 +1112,7 @@ function drawWorld() {
   drawRoadLine(ctx, g.map, p.z, g.race.length, "finish");
   drawScenery(ctx, g.scenery, g.map, p.z);
   drawSmoke(ctx, g.map, p.z, p.x, p);
+  drawRamps(ctx, g.ramps, g.map, p.z, p.x);
   drawTraffic(ctx, g.traffic, g.map, p.z, p.x);
   drawRacers(ctx, g.racers, g.map, p.z, p.x, drawNitroFlames);
   drawDistanceHaze(ctx, biome);   // atmosphere over the far field — cars emerge from it

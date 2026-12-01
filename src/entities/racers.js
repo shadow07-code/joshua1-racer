@@ -22,6 +22,7 @@ import { PHYS, RACE } from "../config.js";
 import { project } from "../road.js";
 import { drawSpriteNN, drawShadowNN, rect } from "../render.js";
 import { checkTrafficHit, knockCar } from "./traffic.js";
+import { rampUnder, startJump, updateAir, airHeight, airScale } from "./ramps.js";
 
 const LANES = 5;
 const SCALE = 1.05;                         // the player's own blit scale (player.js)
@@ -336,6 +337,9 @@ export function updateRacers(racers, dt, env) {
     if (r.speed < top) r.speed = Math.min(top, r.speed + carAccel(r.speed, PHYS.maxSpeed * r.pace, r.boost > 0) * dt);
     else r.speed = Math.max(top, r.speed - (r.lift > 0 ? RACE.aiBrake : PHYS.drag) * dt);
     r.z += r.speed * dt;
+    // ── RAMPS: run over one and it flies (nothing on the road touches it) ──
+    if (r.air > 0) updateAir(r, dt);
+    else if (env.ramps && rampUnder(env.ramps, r)) startJump(r, r.speed);
     if (!r.finished && r.z >= env.raceLen) {
       r.finished = true;
       r.finishTime = env.t - (r.z - env.raceLen) / Math.max(1, r.speed);
@@ -350,7 +354,7 @@ export function updateRacers(racers, dt, env) {
       const dx = Math.abs(c.x - r.x);
       if (dx < 16) { r.nmSeen.add(c); r.nitro = Math.min(1, r.nitro + RACE.aiNitroPerPass); }
     }
-    if (r.invuln <= 0 && !unseen) {
+    if (r.invuln <= 0 && !unseen && !(r.air > 0)) {
       const hit = checkTrafficHit(env.traffic, { x1: r.x - HALF_X, x2: r.x + HALF_X, z1: r.z - HALF_Z, z2: r.z + HALF_Z });
       if (hit) {
         r.speed *= 0.45;
@@ -484,12 +488,15 @@ export function drawRacers(ctx, racers, map, playerZ, playerX, flames) {
   for (const r of list) {
     const p = project(map, playerZ, playerX, r);
     if (!p) continue;
+    // In the air (a ramp) it rises off its shadow and grows a little.
+    const lift = airHeight(r), sc = airScale(r, SCALE);
+    const aw = 10 * sc / 2, ah = 15 * sc / 2;
     // A GRUDGE: a steady chevron in its own colour over the roof.
-    if (r.grudge) drawGrudgeMark(ctx, Math.round(p.sx), Math.round(p.sy - hh) - 6, r.swatch);
+    if (r.grudge) drawGrudgeMark(ctx, Math.round(p.sx), Math.round(p.sy - ah - lift) - 6, r.swatch);
     if (r.invuln > 0 && Math.floor(now / 60) % 2 === 0) continue;
-    if (r.boost > 0 && flames) flames(ctx, p.sx, (p.sy + hh) | 0, now + r.id * 97);
+    if (r.boost > 0 && flames) flames(ctx, p.sx, (p.sy + ah - lift) | 0, now + r.id * 97);
     drawShadowNN(ctx, r.sprite, p.sx - hw, p.sy - hh, SCALE);
-    drawSpriteNN(ctx, r.sprite, p.sx - hw, p.sy - hh, SCALE);
+    drawSpriteNN(ctx, r.sprite, p.sx - aw, p.sy - ah - lift, sc);
   }
 }
 
@@ -507,13 +514,13 @@ export function drawGrudgeMark(ctx, x, y, swatch) {
 // Tail lamps after the night shade, the way drawPlayerLights does the player's.
 export function drawRacerLights(ctx, racers, map, playerZ, playerX, lit) {
   if (!lit) return;
-  const hw = 10 * SCALE / 2, hh = 15 * SCALE / 2;
-  const sw = Math.round(hw * 2);
   for (const r of racers) {
     const p = project(map, playerZ, playerX, r);
     if (!p) continue;
-    const sx = Math.round(p.sx - hw), ly = Math.round(p.sy - hh + 13 * SCALE);
+    // Where drawRacers blitted it (lifted and grown in the air).
+    const sc = airScale(r, SCALE), lw = Math.round(10 * sc);
+    const sx = Math.round(p.sx - 10 * sc / 2), ly = Math.round(p.sy - 15 * sc / 2 - airHeight(r) + 13 * sc);
     rect(ctx, sx + 2, ly, 2, 2, 9);
-    rect(ctx, sx + sw - 4, ly, 2, 2, 9);
+    rect(ctx, sx + lw - 4, ly, 2, 2, 9);
   }
 }

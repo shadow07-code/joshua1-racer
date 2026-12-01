@@ -38,8 +38,11 @@ const settle = (secs) => {
 // Tick until `cond` holds (a press or a crossing can take a frame or two to
 // land: the fixed-step loop doesn't always run an update on every frame).
 const until = (cond, max = 30) => { for (let i = 0; i < max && !cond(); i++) H.tick(); return cond(); };
-// Nothing on the road but what a test places.
-const quietRoad = () => { g.traffic.list = []; g.traffic.nextRowZ = g.player.z + 1e6; };
+// Nothing on the road but what a test places (no traffic, no ramps).
+const quietRoad = () => {
+  g.traffic.list = []; g.traffic.nextRowZ = g.player.z + 1e6;
+  if (g.ramps) { g.ramps.list = []; g.ramps.nextZ = g.player.z + 1e6; }
+};
 const car = (dz, dx, speed = 15) => {
   const c = { skin: TRAFFIC_SKINS[0], z: g.player.z + dz, x: g.player.x + dx, laneIdx: 2, speed, cruise: speed,
     passed: false, nearMissed: false, driftVx: 0, pendingDriftVx: 0, signalT: 0, sigPhase: 0, closingVx: 0 };

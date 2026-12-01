@@ -234,6 +234,20 @@ export const RACE = {
   bullyQuietS: 15,          // never in the last this-many seconds (unless you took it down)
   escapeM: 40,              // blocks and leans only with an open lane for you this far ahead
   closerFromM: 1000,        // CLOSER: saves a full tank for this far from the line
+  // RAMPS (entities/ramps.js): a kicker every rampEvery m (the first at
+  // rampFirstM), laid rampSpawnAheadM ahead in a lane clear of traffic, none in
+  // the last rampEndGapM. A jump lasts rampAir s at top speed (x0.5 - x1.3 with
+  // speed) and peaks rampHeightPx up, the car rampGrow bigger there. Landing
+  // pays rampNitro, plus rampNitroPerCar for every car you flew over.
+  rampFirstM: 700,
+  rampEvery: [900, 1400],
+  rampSpawnAheadM: 200,
+  rampEndGapM: 400,
+  rampAir: 0.75,
+  rampHeightPx: 9,
+  rampGrow: 0.2,
+  rampNitro: 0.08,
+  rampNitroPerCar: 0.12,
   // Racing feedback.
   placeCalloutCool: 0.6,    // s between "P3!" callouts
   takedownWindow: 1.5,      // s after you touched a rival that its traffic crash is YOUR takedown
