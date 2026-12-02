@@ -609,7 +609,8 @@ function onBump(a, b) {
 // A rival ran into traffic: you see (and hear) it when it happens in view. If
 // you'd just shoved it, it's a TAKEDOWN: a callout, a chime and a slug of nitro
 // — and it holds a GRUDGE (racers.js) for the rest of the race. Take the same
-// rival down AGAIN and the tank fills right up.
+// rival down AGAIN and the tank fills right up. A barrel that puts it OUT is
+// called: WRECKED! when you put it there, else its name.
 function rivalCrashed(r, what) {
   if (Math.abs(r.z - g.player.z) < 100) {
     onBump(r, r);
@@ -624,7 +625,8 @@ function rivalCrashed(r, what) {
     buzz([20, 50, 25]);
     if (again) { addNitro(1); callout("TAKEDOWN X2!", 1.6, true); }
     else { callout("TAKEDOWN!", 1.4, true); addNitro(RACE.takedownNitro); }
-  }
+    if (r.out) callout("WRECKED!", 1.6, true);
+  } else if (r.out && !g.finished) callout(r.name + " OUT!", 1.6, true);
 }
 
 function raceEnv() {
@@ -961,6 +963,7 @@ function updateRace(dt) {
   g.raceTime += dt;
   const p = g.player;
   const field = [p, ...g.racers];
+  const racing = field.filter((c) => !c.out);       // a rival that's OUT is a wreck on the verge
   updateNitroHold(dt, input);
   // TRAFFIC RHYTHM: busier toward the line, breathing in surges and lulls.
   const prog = Math.min(1, p.z / g.race.length);
@@ -970,7 +973,7 @@ function updateRace(dt) {
 
   // ── You ── tucked into a rival's slipstream, you go a little faster and the
   // nitro bar fills.
-  p.draft = g.finished ? 0 : draftFor(p, field);
+  p.draft = g.finished ? 0 : draftFor(p, racing);
   updatePlayer(p, dt, input, g.map, { onAccelAccent: sfxAccelAccent, onFenceBump: (side) => sfxBump(side * 0.7) });
   const speed01 = p.speed / PHYS.maxSpeed;
   setEngine(speed01);
@@ -1001,10 +1004,11 @@ function updateRace(dt) {
   const choppers = helisUp(g.cops);
   if (choppers !== g._heliSoundOn) { g._heliSoundOn = choppers; if (choppers) startHeliSound(); else stopHeliSound(); }
   updateRacers(g.racers, dt, raceEnv());
-  resolveBumps(field.filter((c) => !(c.air > 0)), onBump, g.map.roadHalfWidth, dt);
+  resolveBumps(racing.filter((c) => !(c.air > 0)), onBump, g.map.roadHalfWidth, dt);
   // A rival going past you (or you past it) within a lane or two: its engine
   // note drops as it crosses your row, from its side.
   for (const r of g.racers) {
+    if (r.out) continue;
     const side = r.z >= p.z ? 1 : -1;
     if (r.passSide && side !== r.passSide && !g.finished && Math.abs(r.x - p.x) < RACE.passSoundPx) {
       const closing = Math.abs(r.speed - p.speed);
@@ -1178,7 +1182,7 @@ function rivalMarks() {
   if (g.finished) return out;
   for (const r of g.racers) {
     const dz = r.z - p.z;
-    if (dz >= 0 || dz < -RACE.markerRange) continue;
+    if (r.out || dz >= 0 || dz < -RACE.markerRange) continue;
     if (distToY(dz) - 8 < MARKER_Y) continue;          // its nose is on screen already
     out.push({ sx: W / 2 + g.map.biasX + r.x, swatch: r.swatch, near: 1 + dz / RACE.markerRange });
   }
@@ -1203,7 +1207,7 @@ function hudData() {
     nitro: p.nitro, boostFrac: p.boost / RACE.nitroDuration, ready: nitroReady(), draft: p.draft || 0,
     holding: !!p.nitroHold, blast: !!p.blast,
     placeFlash: g.placeFlash || 0, placeUp: !!g.placeUp,
-    field: g.order.map((r) => ({ p: r.z / L, swatch: r.swatch, isPlayer: !!r.isPlayer })),
+    field: g.order.filter((r) => !r.out).map((r) => ({ p: r.z / L, swatch: r.swatch, isPlayer: !!r.isPlayer })),
   };
 }
 

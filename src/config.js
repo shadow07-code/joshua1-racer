@@ -192,23 +192,25 @@ export const RACE = {
   firstTrafficZ: 170,       // traffic starts this far up the road, so the launch is clean
   // PACK RACING (racers.js): a rival well behind you pushes on (up to
   // +bandBehind of its pace, `bandRange` m past `bandBehindFrom` m back) and one
-  // well ahead eases off (up to -bandAhead past `bandAheadFrom` m) — a few %, so
-  // the race keeps coming back to you instead of stringing out into a time trial.
+  // well ahead eases off (up to -bandAhead past `bandAheadFrom` m), so the race
+  // keeps coming back together instead of stringing out into a time trial.
   // It plays FAIR: none for the first `bandWarmup` s while the field sorts
   // itself out (then it blends in over `bandBlend` s), none for `bandCrashOff`
-  // s after a rival crashes (a takedown stays a takedown), and the push fades
-  // out between `bandLateFrom` and `bandLateTo` of the race: a late lead is
-  // yours to hold. (Starting the push out of sight, 45 m back, was tried in the
-  // audit: a clean leader then raced alone for over two minutes.)
+  // s after a rival crashes (a takedown stays a takedown), and the PUSH fades
+  // out between `bandLateFrom` and `bandLateTo` of the race: the last 15% is
+  // yours, a lead there is yours to hold. The EASE stays on to the line, so a
+  // late charge from behind can still win it. (Starting the push out of
+  // sight, 45 m back, was tried in the audit: a clean leader then raced alone
+  // for over two minutes.)
   bandBehindFrom: 15,
   bandAheadFrom: 30,
-  bandRange: 120,
-  bandBehind: 0.12,
-  bandAhead: 0.07,
+  bandRange: 100,
+  bandBehind: 0.20,
+  bandAhead: 0.12,
   bandWarmup: 15,
   bandBlend: 5,
   bandCrashOff: 5,
-  bandLateFrom: 0.80,
+  bandLateFrom: 0.83,
   bandLateTo: 0.85,
   // TRAFFIC RHYTHM in a race: rows every `raceRowGap` m (closer on busier races),
   // filled with probability raceKeep[0] + raceKeep[1] x the race's traffic; the
@@ -250,17 +252,35 @@ export const RACE = {
   rampNitroPerCar: 0.12,
   // POLICE HELICOPTER (entities/cops.js): over the road between heliFrom and
   // heliTo of your race, a run every heliEvery s (one chopper first, then a
-  // pair, each making 1-2 drops). The first run drops heliDrops burning
-  // barrels. A drop is aimed at your lane heliAimAtYou of the time, otherwise
-  // at a random OTHER lane, each telegraphed by a blinking reticle, and never leaves
-  // fewer than heliOpenLanes lanes open within heliClearM of it.
+  // pair). The first run drops heliDrops burning barrels, each of a pair
+  // heliPairDrops [min, max]. A drop is aimed at your lane heliAimAtYou of the
+  // time, otherwise at a random OTHER lane, each telegraphed by a blinking
+  // reticle, and never leaves fewer than heliOpenLanes lanes open within
+  // heliClearM of it.
   heliFrom: 0.12,
   heliTo: 0.85,
-  heliEvery: 20,
-  heliDrops: 2,
+  heliEvery: 12,
+  heliDrops: 3,
+  heliPairDrops: [2, 3],
   heliAimAtYou: 0.3,
   heliOpenLanes: 2,
   heliClearM: 22,
+  // BARRELS AND RIVALS (racers.js): a barrel is a harder hit than traffic. A
+  // rival that runs into one drops to barrelHitKeep of its speed (traffic:
+  // 0.45), gets no catch-up push for barrelBandOff s, and is DAMAGED: it
+  // smokes (more after a second) and loses barrelDamage of its top speed for
+  // the rest of the race. Its barrelsOut-th barrel puts it OUT (a DNF), like
+  // your third life: it brakes at outBrake m/s2 and steers (outSteer px/s)
+  // onto the verge, outVergePx past the tarmac. (Measured: rivals run into
+  // ~5 barrels a race between them; out after 2 wrecked 1.4 rivals a race, up
+  // to 3 of the 5; after 3 it's one every few races, mostly when you're behind.)
+  barrelHitKeep: 0.3,
+  barrelBandOff: 10,
+  barrelDamage: 0.04,
+  barrelsOut: 3,
+  outBrake: 20,
+  outSteer: 45,
+  outVergePx: 4,
   // Racing feedback.
   placeCalloutCool: 0.6,    // s between "P3!" callouts
   takedownWindow: 1.5,      // s after you touched a rival that its traffic crash is YOUR takedown

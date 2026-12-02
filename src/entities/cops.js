@@ -8,10 +8,11 @@
 // around it, so the road always stays drivable.
 //
 // A barrel is a static hazard on the road. Whatever runs into it sets it off:
-// you (a crash, unless you're flying over it off a ramp), a rival (a crash;
-// a TAKEDOWN if you'd just shoved it there), or a car of traffic (knocked off
-// the road). The blast is a fireball on the spot: no flash over the screen,
-// no shake. The choppers fly in screen space over the top of the road.
+// you (a crash, unless you're flying over it off a ramp), a rival (a crash
+// that DAMAGES it, and enough of them put it out; a TAKEDOWN if you'd just
+// shoved it there), or a car of traffic (knocked off the road). The blast is
+// a fireball on the spot: no flash over the screen, no shake. The choppers fly
+// in screen space over the top of the road.
 import { W, RACE } from "../config.js";
 import { project, yToDist } from "../road.js";
 import { drawSprite, rect, disc, groundShadow } from "../render.js";
@@ -136,7 +137,8 @@ export function updateCops(sys, dt, env) {
     if (sys.sortie === 0) {
       sys.helis = [makeHeli(0, [0, 1, 2, 3, 4], RACE.heliDrops, 0)];
     } else {
-      const more = () => 1 + (Math.random() < 0.5 ? 1 : 0);
+      const [lo, hi] = RACE.heliPairDrops;
+      const more = () => lo + Math.floor(Math.random() * (hi - lo + 1));
       sys.helis = [
         makeHeli(-half * 0.5, [0, 1, 2], more(), 0),
         makeHeli(half * 0.5, [2, 3, 4], more(), SECOND_DELAY),
@@ -219,7 +221,7 @@ export function checkBarrelHit(sys, box) {
 export function helisUp(sys) { return sys.helis.length > 0; }
 
 // ── Drawing ─────────────────────────────────────────────────────────────────
-function drawFlame(ctx, cx, topY, t) {
+export function drawFlame(ctx, cx, topY, t) {
   const flick = (Math.sin(t * 18) + Math.sin(t * 7.3)) * 0.5;     // -1..1
   const h = 4 + flick;
   disc(ctx, cx, topY - 1, 3, 9);                 // orange base

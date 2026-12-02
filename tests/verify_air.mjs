@@ -1,13 +1,15 @@
 // THINGS IN THE AIR, against the REAL main.js (harness.mjs): RAMPS and the
 // jumps they launch (you and the rivals), and the POLICE HELICOPTER with its
-// burning barrels.
+// burning barrels (and what they do to the rivals).
+globalThis.__EXTRA_EXPORTS = ["hudData"];
 const H = await import("./harness.mjs");
 const { M } = H;
 const { g, STATES } = M;
 const { PHYS, RACE, PALETTE } = await import("../src/config.js");
 const { TRAFFIC_SKINS } = await import("../src/sprites.js");
-const { laneX } = await import("../src/entities/racers.js");
+const { laneX, HALF_X, drawRacerLights } = await import("../src/entities/racers.js");
 const { airHeight } = await import("../src/entities/ramps.js");
+const { project } = await import("../src/road.js");
 const C = await import("../src/entities/cops.js");
 const { MISSING_GLYPHS } = await import("../src/render.js");
 
@@ -255,6 +257,144 @@ const ramp = (dz, x) => { const r = { z: g.player.z + dz, x, lane: 2, used: new 
   until(() => trb.hit, 120);
   add("C9 a car of traffic that runs into a barrel is knocked off the road, and the barrel goes up", tc.smashed && trb.hit && !g.cops.barrels.includes(trb),
     `smashed ${tc.smashed}, barrel hit ${trb.hit}`);
+}
+
+// ═══ D. MORE CHOPPERS, AND BARRELS THAT HURT THE RIVALS ═════════════════════
+{
+  H.LS.delete("joshua1.career.v1");
+  start(); settle(4); quietRoad();
+  const p = g.player, half = g.map.roadHalfWidth, L = g.race.length;
+  g.racers.length = 0;
+  // They come more often: a run every heliEvery s, the first dropping
+  // heliDrops barrels, each of a pair heliPairDrops (2-3; it was 1-2).
+  p.z = L * 0.2;
+  Object.assign(g.cops, { phase: "off", phaseT: 0, sortie: 0, helis: [], barrels: [], booms: [], drops: 0 });
+  const plans = [], gaps = [];
+  let exitAt = null, prev = g.cops.phase;
+  const t0 = g.raceTime;
+  for (let i = 0; i < 60 * 75; i++) {
+    g.player.invuln = 99; g.player.lives = 3; H.tick();
+    const ph = g.cops.phase;
+    if (ph === "enter" && prev !== "enter") { plans.push(g.cops.helis.map((h) => h.left)); if (exitAt !== null) gaps.push(g.raceTime - exitAt); }
+    if (ph === "wait" && prev === "exit") exitAt = g.raceTime;
+    prev = ph;
+  }
+  const perMin = g.cops.drops / ((g.raceTime - t0) / 60);
+  const [lo, hi] = RACE.heliPairDrops;
+  add("D1 the chopper comes more often: a run every heliEvery s, 3 barrels on the first, 2-3 from each of a pair (10+ a minute)",
+    plans.length >= 3 && plans[0].join() === String(RACE.heliDrops) && RACE.heliDrops === 3 && lo === 2 && hi === 3
+    && plans.slice(1).every((pl) => pl.length === 2 && pl.every((n) => n >= lo && n <= hi))
+    && gaps.length >= 2 && gaps.every((d) => Math.abs(d - RACE.heliEvery) < 0.1) && perMin >= 10,
+    `runs ${plans.map((pl) => pl.join("+")).join(", ")}, gaps ${gaps.map((d) => d.toFixed(1)).join("/")}, ${perMin.toFixed(1)} a minute`);
+
+  // A rival that runs into a barrel: a harder hit than traffic (speed, and
+  // its catch-up held off longer), DAMAGED, and it smokes.
+  const rival = () => {
+    start(); settle(10); quietRoad();
+    const me = g.player, r = g.racers[0]; g.racers.length = 1;
+    me.x = laneX(0, half); me.nitro = 0;
+    Object.assign(r, { temper: "ace", lane: 3, x: laneX(3, half), z: me.z + 30, speed: 55, think: 99, invuln: 0, boost: 0, nitro: 0,
+      knock: 0, damage: 0, out: false, crashes: 0, bandOff: 0, grudge: 0, lift: 0, lean: 0 });
+    return r;
+  };
+  // Smoke puffs (translucent fills) on and just behind the rival's car.
+  const smokeAt = (r) => {
+    Object.assign(r, { invuln: 0, z: g.player.z + 25 });
+    H.REC.on = true; H.REC.list.length = 0; H.tick(); H.REC.on = false;
+    const s = project(g.map, g.player.z, g.player.x, r);
+    return s ? H.REC.list.filter((o) => typeof o.c === "string" && o.c.startsWith("rgba(")
+      && Math.abs(o.x - s.sx) <= 6 && o.y >= s.sy - 12 && o.y <= s.sy + 24).length : -1;
+  };
+  let r = rival();
+  const clean = smokeAt(r);
+  r.z = g.player.z + 30;
+  const b1 = { x: r.x, z: r.z + 4, flame: 0, hit: false };
+  g.cops.barrels.push(b1);
+  let before = r.speed;
+  until(() => { if (!b1.hit) before = r.speed; return b1.hit; }, 30);
+  const keep = r.speed / before, off = r.bandOff;
+  const wisp = smokeAt(r);
+  r.damage = 2;
+  const thick = smokeAt(r);
+  add("D2 a rival that runs into a barrel is hit harder than by traffic (down to 30% of its speed, no catch-up for 10 s), and it smokes (more after a second)",
+    b1.hit && Math.abs(keep - RACE.barrelHitKeep) < 0.02 && RACE.barrelHitKeep < 0.45 && Math.abs(off - RACE.barrelBandOff) < 0.05
+    && !r.out && clean === 0 && wisp === 3 && thick === 5,
+    `hit ${b1.hit}, kept ${keep.toFixed(3)}, catch-up off ${off.toFixed(2)} s, out ${r.out}, puffs ${clean}/${wisp}/${thick}`);
+  // ...and it stays slower for the rest of the race: pinned beside you (no
+  // catch-up, no tow), it tops out barrelDamage under an undamaged car.
+  const cruise = (dmg) => {
+    Object.assign(r, { damage: dmg, invuln: 0, bandOff: 0, boost: 0, lift: 0, lean: 0, lane: 3, x: laneX(3, half) });
+    for (let i = 0; i < 60 * 12; i++) { r.z = g.player.z + 10; r.nitro = 0; r.think = 99; quietRoad(); H.tick(); }
+    return r.speed;
+  };
+  const v0 = cruise(0), v1 = cruise(1);
+  add("D3 ...and it's slower for the rest of the race: a damaged rival tops out 4% down", Math.abs(v1 / v0 - (1 - RACE.barrelDamage)) < 0.003,
+    `undamaged ${v0.toFixed(2)}, damaged ${v1.toFixed(2)} m/s (x${(v1 / v0).toFixed(3)})`);
+
+  // Its third barrel puts it OUT, like your third life: a DNF.
+  r = rival();
+  r.damage = RACE.barrelsOut - 1;
+  const me = g.player;
+  const b3 = { x: r.x, z: r.z + 4, flame: 0, hit: false };
+  g.cops.barrels.push(b3);
+  until(() => b3.hit, 30);
+  const called = g.shieldMsg, aheadOnRoad = r.z > me.z;
+  H.tick();
+  const lastInOrder = g.order[g.order.length - 1] === r && g.place === 1;
+  const bar = M.hudData().field;
+  // It's no longer a car on the track: no tow off it, no contact with it.
+  const bump0 = H.audioCalls("sfxBump").length;
+  me.x = r.x; me.z = r.z - 12; H.tick();
+  const tow = me.draft;
+  me.x = r.x - 8; me.z = r.z; me.bounce = 0;
+  for (let i = 0; i < 3; i++) H.tick();
+  const touched = H.audioCalls("sfxBump").length - bump0;
+  add("D4 its third barrel puts it OUT (a DNF): called by name, straight to the back of the order (and off the progress bar)",
+    r.out && called === r.name + " OUT!" && aheadOnRoad && lastInOrder && bar.length === 1 && bar[0].isPlayer,
+    `out ${r.out}, called "${called}", order last ${lastInOrder}, P${g.place}, bar ${bar.length}`);
+  add("D5 ...a wreck, not a racer: no slipstream off it, no contact with it", tow === 0 && touched === 0, `tow ${tow}, bumps ${touched}`);
+  // It coasts to a stop on the verge, scorched and burning, with no lights.
+  for (let i = 0; i < 60 * 4; i++) { quietRoad(); H.tick(); }
+  const parked = r.speed < 0.01 && Math.abs(Math.abs(r.x) - (half + RACE.outVergePx)) < 0.01;
+  me.z = r.z - 20; me.x = 0; me.invuln = 0;
+  H.REC.on = true; H.REC.list.length = 0; H.tick(); H.REC.on = false;
+  const charred = H.REC.list.some((o) => o.c === "IMG" && o.a === 0.6);
+  // (fire on the wreck itself, not just anywhere on the screen)
+  const ws = project(g.map, me.z, me.x, r);
+  const fire = ws ? H.REC.list.filter((o) => (o.c === PALETTE[9] || o.c === PALETTE[5])
+    && o.x >= ws.sx - 4 && o.x <= ws.sx + 4 && o.y >= ws.sy - 14 && o.y <= ws.sy + 4).length : 0;
+  const ctx = document.getElementById("game").getContext("2d");
+  H.REC.on = true; H.REC.list.length = 0;
+  drawRacerLights(ctx, [r], g.map, me.z, me.x, true);
+  const wreckLamps = H.REC.list.length;
+  r.out = false;
+  drawRacerLights(ctx, [r], g.map, me.z, me.x, true);
+  const runningLamps = H.REC.list.length;
+  r.out = true; H.REC.on = false;
+  add("D6 ...it coasts to a stop on the verge, scorched dark and burning, its tail lamps dead",
+    parked && charred && fire >= 4 && wreckLamps === 0 && runningLamps === 2,
+    `speed ${r.speed.toFixed(2)}, x ${r.x.toFixed(1)}, charred ${charred}, fire px ${fire}, lamps ${wreckLamps}/${runningLamps}`);
+  // The results: a DNF, behind everyone who finished.
+  me.z = L - 30; quietRoad();
+  until(() => g.state === STATES.GAME_OVER, 60 * 8);
+  const rows = g.results ? g.results.rows : [];
+  const row = rows.find((x) => x.name === r.name);
+  add("D7 ...and the results list it as a DNF, last", !!row && row.time === Infinity && rows[rows.length - 1] === row,
+    rows.map((x) => `${x.name} ${Number.isFinite(x.time) ? x.time.toFixed(1) : "DNF"}`).join(", "));
+
+  // Shove a rival into its last barrel: WRECKED!
+  r = rival();
+  r.damage = RACE.barrelsOut - 1;
+  const you = g.player;
+  you.x = laneX(2, half);
+  Object.assign(r, { lane: 2, x: laneX(2, half) + 10.5, z: you.z, speed: you.speed, think: 9 });
+  H.key("ArrowRight"); H.run(0.15); H.key("ArrowRight", "keyup");
+  const wb = { x: r.x, z: r.z + 2, flame: 0, hit: false };
+  g.cops.barrels.push(wb);
+  const td0 = g.takedowns;
+  until(() => wb.hit, 30);
+  add("D8 shove a rival into its last barrel: a TAKEDOWN that puts it out, called WRECKED!", wb.hit && r.out && g.takedowns === td0 + 1 && g.shieldMsg === "WRECKED!",
+    `hit ${wb.hit}, out ${r.out}, takedowns ${g.takedowns - td0}, "${g.shieldMsg}"`);
 }
 
 add("R10 nothing drawn fell back to the '?' glyph", MISSING_GLYPHS.size === 0, [...MISSING_GLYPHS].join(""));

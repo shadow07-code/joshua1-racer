@@ -45,8 +45,9 @@ function makeCtxBase(record) {
     _fill: "#000000",
     set fillStyle(v) { this._fill = v; }, get fillStyle() { return this._fill; },
     imageSmoothingEnabled: false,
+    globalAlpha: 1,
     fillRect(x, y, w, h) { if (record && REC.on) REC.list.push({ x, y, w, h, c: this._fill }); },
-    drawImage(img, x, y, w, h) { if (record && REC.on) REC.list.push({ x, y, w, h, c: "IMG" }); },
+    drawImage(img, x, y, w, h) { if (record && REC.on) REC.list.push({ x, y, w, h, c: "IMG", a: this.globalAlpha }); },
     clearRect() {}, save() {}, restore() {}, fillText() {}, measureText: () => ({ width: 0 }),
   };
 }

@@ -13,17 +13,22 @@
 // and is culled 50 m behind), so a rival outside that window races an empty
 // road. It is simulated abstractly there instead: a small weaving penalty and
 // the odd "incident" slowdown, so a rival out of sight neither escapes nor
-// stalls. A mild catch-up keeps the pack within a few hundred metres (fairly:
-// never at the start, after a rival's crash, or in the last fifth).
+// stalls. A catch-up keeps the pack together (fairly: never at the start or
+// just after a rival's crash, and in the last 15% a rival behind you gets none
+// while one ahead still eases off, so a late charge can still win it).
+//
+// A burning BARREL is worse than traffic: it DAMAGES a rival (it smokes, and
+// it's slower for the rest of the race), and the RACE.barrelsOut-th one puts it
+// OUT: a DNF, coasting to a stop on the verge, burning.
 //
 // Every rival car has a TEMPERAMENT it keeps all career, so you learn who's
 // who, and a rival you TAKE DOWN holds a GRUDGE for the rest of the race.
 import { PHYS, RACE } from "../config.js";
 import { project } from "../road.js";
-import { drawSpriteNN, drawShadowNN, rect } from "../render.js";
+import { drawSpriteNN, drawShadowNN, drawCharredNN, rect } from "../render.js";
 import { checkTrafficHit, knockCar } from "./traffic.js";
 import { rampUnder, startJump, updateAir, airHeight, airScale } from "./ramps.js";
-import { checkBarrelHit, blowUp, BARREL_HALF_X } from "./cops.js";
+import { checkBarrelHit, blowUp, drawFlame, BARREL_HALF_X } from "./cops.js";
 
 const LANES = 5;
 const SCALE = 1.05;                         // the player's own blit scale (player.js)
@@ -117,6 +122,8 @@ export function makeRacer({ id, name, carId, sprite, swatch, z, lane, halfRoad, 
     band: 1,                         // this frame's pack-racing factor on its top speed
     knock: 0,                        // lateral shove still to play out (px)
     crashes: 0,
+    damage: 0,                       // barrels it has run into (each one costs it top speed)
+    out: false,                      // OUT of the race (a DNF): parked on the verge, burning
     nmSeen: new WeakSet(),           // traffic it has already scored a near miss off
     finished: false, finishTime: 0,
   };
@@ -277,13 +284,14 @@ function updateLean(r, dt, env) {
 // onCrash(r, car) }. `player` races too: it is drafted, bumped and counted.
 export function updateRacers(racers, dt, env) {
   const half = env.map.roadHalfWidth;
-  const all = [...racers, env.player];
+  const all = [...racers.filter((o) => !o.out), env.player];
   // How much of the pack-racing push is on this frame: none while the field
-  // sorts itself out after GO, then blended in; faded out over the last fifth.
+  // sorts itself out after GO, then blended in; gone for the last 15%.
   const warm = clamp01((env.t - RACE.bandWarmup) / RACE.bandBlend);
   const prog = env.player.z / env.raceLen;
   const late = 1 - clamp01((prog - RACE.bandLateFrom) / (RACE.bandLateTo - RACE.bandLateFrom));
   for (const r of racers) {
+    if (r.out) { updateOut(r, dt, half); continue; }
     if (r.bandOff > 0) r.bandOff = Math.max(0, r.bandOff - dt);
     for (const k of ["holdT", "blockCool", "tuckCool"]) if (r[k] > 0) r[k] = Math.max(0, r[k] - dt);
     // Its form: skill swings round its base over a ~100 s cycle (by its
@@ -335,7 +343,8 @@ export function updateRacers(racers, dt, env) {
     const gap = r.z - env.player.z;
     // PACK RACING: well behind you it pushes on, well ahead it eases off, by a
     // few % growing with the distance — the race keeps coming back to you. No
-    // push just after its own crash, nor late in the race.
+    // push just after its own crash, nor in the last 15% (a late lead is yours
+    // to hold); the ease stays on to the line (so is a late charge).
     const push = r.bandOff > 0 ? 0 : warm * late;
     const band = gap > RACE.bandAheadFrom ? 1 - warm * RACE.bandAhead * clamp01((gap - RACE.bandAheadFrom) / RACE.bandRange)
                : gap < -RACE.bandBehindFrom ? 1 + push * RACE.bandBehind * clamp01((-gap - RACE.bandBehindFrom) / RACE.bandRange) : 1;
@@ -348,7 +357,7 @@ export function updateRacers(racers, dt, env) {
     // incident stand in for the weaving.
     const unseen = gap > 110 || gap < -45;
     if (unseen && gap > 0 && Math.random() < dt * 0.012 * (1.25 - r.skillNow)) r.speed *= 0.6;
-    let top = PHYS.maxSpeed * r.pace * band * (unseen ? 0.985 : 1);
+    let top = PHYS.maxSpeed * r.pace * (1 - RACE.barrelDamage * r.damage) * band * (unseen ? 0.985 : 1);
     top *= 1 + RACE.draftSpeedBonus * r.draft;
     if (r.boost > 0) top *= PHYS.boostFactor;
     if (r.lift > 0) top = Math.min(top, r.lift);
@@ -378,19 +387,37 @@ export function updateRacers(racers, dt, env) {
       const barrel = env.cops ? checkBarrelHit(env.cops, box) : null;
       const hit = barrel || checkTrafficHit(env.traffic, box);
       if (hit) {
-        r.speed *= 0.45;
+        // A barrel is the harder hit: it slows it right down, holds off its
+        // catch-up for longer and DAMAGES it (or, the last one, puts it out).
+        r.speed *= barrel ? RACE.barrelHitKeep : 0.45;
         r.invuln = 1.4;
         r.boost = 0;
         r.crashes++;
-        r.bandOff = RACE.bandCrashOff;
+        r.bandOff = barrel ? RACE.barrelBandOff : RACE.bandCrashOff;
         const side = r.x > hit.x ? 1 : -1;
         r.knock = side * RACE.crashShovePx;
-        if (barrel) blowUp(env.cops, barrel, env.copsEnv);
-        else knockCar(hit, -side, r.z < hit.z);
+        if (barrel) {
+          blowUp(env.cops, barrel, env.copsEnv);
+          r.damage += 1;
+          if (r.damage >= RACE.barrelsOut) knockOut(r);
+        } else knockCar(hit, -side, r.z < hit.z);
         if (env.onCrash) env.onCrash(r, hit);
       }
     }
   }
+}
+
+// OUT of the race: a DNF. It stops racing (nothing touches it, it touches
+// nothing) and coasts to a stop on the nearer verge, off the tarmac, burning.
+function knockOut(r) {
+  Object.assign(r, { out: true, boost: 0, nitro: 0, lean: 0, lift: 0, knock: 0, invuln: 0, draft: 0, band: 1 });
+}
+function updateOut(r, dt, half) {
+  r.speed = Math.max(0, r.speed - RACE.outBrake * dt);
+  r.z += r.speed * dt;
+  if (!r.outSide) r.outSide = r.x >= 0 ? 1 : -1;
+  const tx = r.outSide * (half + RACE.outVergePx), step = RACE.outSteer * dt;
+  r.x = Math.abs(tx - r.x) <= step ? tx : r.x + Math.sign(tx - r.x) * step;
 }
 
 // Racers are SOLID, you included: two cars never overlap. Every frame, any pair
@@ -483,9 +510,11 @@ export function draftFor(me, all) {
   return s;
 }
 
-// The running order: finishers by finish time, then everyone else by distance.
+// The running order: finishers by finish time, then everyone else by
+// distance, then anyone OUT (a DNF).
 export function standings(all) {
   return all.slice().sort((a, b) => {
+    if (!!a.out !== !!b.out) return a.out ? 1 : -1;
     if (a.finished && b.finished) return a.finishTime - b.finishTime;
     if (a.finished !== b.finished) return a.finished ? -1 : 1;
     return b.z - a.z;
@@ -493,8 +522,9 @@ export function standings(all) {
 }
 
 // When the race ends for you, every rival still racing gets the time it would
-// cross the line at its current pace.
+// cross the line at its current pace (one that's OUT gets none: a DNF).
 export function projectedTime(r, t, raceLen) {
+  if (r.out) return Infinity;
   if (r.finished) return r.finishTime;
   return t + Math.max(0, raceLen - r.z) / Math.max(20, r.speed || 0, PHYS.maxSpeed * r.pace * 0.9);
 }
@@ -502,7 +532,8 @@ export function projectedTime(r, t, raceLen) {
 // ── Drawing ───────────────────────────────────────────────────────────────────
 // Rivals are drawn like the player's car (same sprites, same 1.05 scale, same
 // cast shadow), blinking while they recover from a crash, with nitrous flames
-// while they boost.
+// while they boost, smoking once a barrel has damaged them. One that's OUT is
+// a scorched wreck on the verge, burning.
 export function drawRacers(ctx, racers, map, playerZ, playerX, flames) {
   const now = performance.now();
   const list = racers.slice().sort((a, b) => b.z - a.z);
@@ -510,6 +541,14 @@ export function drawRacers(ctx, racers, map, playerZ, playerX, flames) {
   for (const r of list) {
     const p = project(map, playerZ, playerX, r);
     if (!p) continue;
+    if (r.out) {
+      drawShadowNN(ctx, r.sprite, p.sx - hw, p.sy - hh, SCALE);
+      drawSpriteNN(ctx, r.sprite, p.sx - hw, p.sy - hh, SCALE);
+      drawCharredNN(ctx, r.sprite, p.sx - hw, p.sy - hh, SCALE, 0.6);
+      drawFlame(ctx, p.sx, p.sy - 1, now / 1000 + r.id);
+      drawDamageSmoke(ctx, p.sx, p.sy - hh, now + r.id * 131, 2);
+      continue;
+    }
     // In the air (a ramp) it rises off its shadow and grows a little.
     const lift = airHeight(r), sc = airScale(r, SCALE);
     const aw = 10 * sc / 2, ah = 15 * sc / 2;
@@ -519,6 +558,24 @@ export function drawRacers(ctx, racers, map, playerZ, playerX, flames) {
     if (r.boost > 0 && flames) flames(ctx, p.sx, (p.sy + ah - lift) | 0, now + r.id * 97);
     drawShadowNN(ctx, r.sprite, p.sx - hw, p.sy - hh, SCALE);
     drawSpriteNN(ctx, r.sprite, p.sx - aw, p.sy - ah - lift, sc);
+    if (r.damage) drawDamageSmoke(ctx, p.sx, p.sy - ah - lift, now + r.id * 131, r.damage);
+  }
+}
+
+// Smoke off a damaged car: puffs pinned to the car, rising off the bonnet and
+// trailing back over the roof and out past the tail, swelling as they thin
+// out. They stay dark (the road is mid-grey: pale smoke vanishes on it).
+// Pinned, so it adds no motion of its own to the screen. One barrel: a trail
+// of 3 puffs; two or more: thick (5, bigger).
+function drawDamageSmoke(ctx, sx, topY, t, level) {
+  const heavy = level >= 2, n = heavy ? 5 : 3;
+  for (let k = 0; k < n; k++) {
+    const ph = (t / 800 + k / n) % 1;
+    const size = 2 + Math.round(ph * (heavy ? 3 : 2));
+    const x = Math.round(sx + Math.sin(t / 260 + k * 2.1) * (heavy ? 2 : 1.2));
+    const shade = Math.round(24 + 30 * ph);
+    ctx.fillStyle = `rgba(${shade},${shade},${shade + 4},${((heavy ? 0.9 : 0.75) * (1 - 0.75 * ph)).toFixed(3)})`;
+    ctx.fillRect(x - (size >> 1), Math.round(topY + 3 + ph * 22), size, size);
   }
 }
 
@@ -537,6 +594,7 @@ export function drawGrudgeMark(ctx, x, y, swatch) {
 export function drawRacerLights(ctx, racers, map, playerZ, playerX, lit) {
   if (!lit) return;
   for (const r of racers) {
+    if (r.out) continue;                       // a burnt-out wreck has no lights
     const p = project(map, playerZ, playerX, r);
     if (!p) continue;
     // Where drawRacers blitted it (lifted and grown in the air).

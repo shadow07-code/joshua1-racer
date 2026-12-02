@@ -401,7 +401,7 @@ const car = (dz, dx, speed = 15) => {
   add("H10 traffic gets busier toward the line", dm0 < RACE.raceDensityStart + 0.1 && g.traffic.densityMul > RACE.raceDensityEnd - 0.1, `${dm0.toFixed(2)} -> ${g.traffic.densityMul.toFixed(2)}`);
 }
 
-// ═══ I. FAIR CATCH-UP: out of sight, not at the start, not after a crash, not late ═
+// ═══ I. FAIR CATCH-UP: not at the start, not after a crash; the last 15% is yours ═
 {
   setCareer(null);
   start(); settle(4); quietRoad();
@@ -436,15 +436,44 @@ const car = (dz, dx, speed = 15) => {
   const after = bandAt(-200);
   add("I3 a rival that has just crashed gets no catch-up push for a few seconds", w.crashes > c0 && off > RACE.bandCrashOff - 0.2 && during === 1 && near(after, full),
     `crashed ${w.crashes > c0}, off ${off.toFixed(2)}, during ${during}, after ${after.toFixed(3)}`);
-  // The last fifth is yours: the push fades out, though a leader still eases off.
+  // The last 15% is yours: the push fades out, though a leader still eases off.
   const at = (frac, dz) => { p.z = L * frac; quietRoad(); return bandAt(dz); };
   const before = at(RACE.bandLateFrom - 0.01, -200);
   const fading = at((RACE.bandLateFrom + RACE.bandLateTo) / 2, -200);
   const gone = at(RACE.bandLateTo + 0.01, -200);
   const lead = at(0.9, 280);
-  add("I4 over the last fifth of the race the push fades out (a late lead is yours), while a leader still eases off",
-    near(before, full) && near(fading, 1 + RACE.bandBehind / 2) && gone === 1 && lead < 1,
+  add("I4 the push is gone for the last 15% of the race (a late lead is yours), while a leader still eases off",
+    near(before, full) && near(fading, 1 + RACE.bandBehind / 2) && gone === 1 && lead < 1 && RACE.bandLateTo === 0.85,
     `before ${before.toFixed(3)}, fading ${fading.toFixed(3)}, gone ${gone}, leader ${lead.toFixed(3)}`);
+  // ...and the leader's ease doesn't fade at all: as much at the death as mid-race.
+  const mid = at(0.5, 280), death = at(0.95, 280);
+  add("I5 when you're behind late on, the rivals ahead ease off just as much as mid-race (no late edge for them)",
+    near(mid, 1 - RACE.bandAhead) && near(death, mid), `mid-race ${mid.toFixed(3)}, last 5% ${death.toFixed(3)}`);
+}
+// The last 15% for real: race 1's quickest rival, an open road, you flat out.
+{
+  const finale = (gap, blast) => {
+    setCareer(null); start(); settle(10);
+    const p = g.player, L = g.race.length, half = g.map.roadHalfWidth;
+    const r = g.racers.reduce((a, b) => (b.pace > a.pace ? b : a));
+    g.racers.length = 0; g.racers.push(r);
+    g.raceTime = 120;
+    Object.assign(p, { z: L * 0.85, x: laneX(2, half), speed: PHYS.maxSpeed, nitro: blast ? 1 : 0, invuln: 0 });
+    Object.assign(r, { z: p.z + gap, x: laneX(gap > 0 ? 3 : 2, half), lane: gap > 0 ? 3 : 2, speed: PHYS.maxSpeed * r.pace,
+      nitro: 0, boost: 0, invuln: 0, bandOff: 0, knock: 0, grudge: 0 });
+    quietRoad();
+    if (blast) { H.key("Enter"); H.key("Enter", "keyup"); }
+    let closest = Infinity;
+    for (let i = 0; i < 60 * 60 && g.state === STATES.RACE; i++) {
+      quietRoad(); g.player.lives = 3; H.tick();
+      if (!g.finished) closest = Math.min(closest, Math.abs(r.z - g.player.z));
+    }
+    return { place: g.results ? g.results.place : g.state, closest };
+  };
+  const held = finale(-25, false), reel = finale(100, false), charge = finale(100, true);
+  add("I6 a lead in the last 15% is yours to hold: 25 m clear of the quickest rival at 85%, flat out, you win", held.place === 1, `P${held.place}`);
+  add("I7 ...and from behind a late charge can still win it: 100 m down at 85%, flat out you reel the leader in to 40 m, and on a full blast you catch it",
+    reel.closest <= 40 && charge.place === 1, `flat out to within ${reel.closest.toFixed(1)} m (P${reel.place}); on a blast P${charge.place}`);
 }
 
 // ═══ J. THE SOUND OF SPEED: the last km, wind, the cruise, pass-bys, nitro, haptics ═

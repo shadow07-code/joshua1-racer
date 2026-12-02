@@ -135,7 +135,7 @@ let h = fs.readFileSync(path.join(ROOT, "tests/harness.mjs"), "utf8").replace(/\
 const patch = (a, b) => { if (!h.includes(a)) throw new Error("harness changed; update snapshot.mjs: " + a.slice(0, 60)); h = h.replace(a, b); };
 patch(`const ROOT = path.resolve(HERE, "..");`, `const ROOT = ${JSON.stringify(ROOT)};`);
 patch(`const GEN = path.join(HERE, ".gen");`, `const GEN = ${JSON.stringify(path.join(GEN, "snap"))};`);
-patch(`drawImage(img, x, y, w, h) { if (record && REC.on) REC.list.push({ x, y, w, h, c: "IMG" }); }`,
+patch(`drawImage(img, x, y, w, h) { if (record && REC.on) REC.list.push({ x, y, w, h, c: "IMG", a: this.globalAlpha }); }`,
       `drawImage(img, x, y, w, h) { if (record && REC.on) REC.list.push({ x, y, w, h, c: "IMG", img, a: (typeof this.globalAlpha === "number" ? this.globalAlpha : 1) }); }`);
 patch(`    e.width = 0; e.height = 0;\n    e.getContext = () => makeCtx(false);`,
       `    const s = new globalThis.__Soft();\n    Object.defineProperty(e, "width", { get: () => s.width, set: (v) => { s.width = v; } });\n    Object.defineProperty(e, "height", { get: () => s.height, set: (v) => { s.height = v; } });\n    Object.defineProperty(e, "buf", { get: () => s.buf });\n    e.getContext = () => s.getContext();`);
@@ -215,6 +215,17 @@ function special(s) {
     g.cops.booms = [{ x: lx(4), z: p.z + 22, age: 0.18 }];
     return true;
   }
+  // A rival smoking after two barrels, and one OUT: a wreck burning on the verge.
+  if (s === "wreck") {
+    raceTo(30, 11);
+    const p = g.player, half = g.map.roadHalfWidth, lx = (l) => -half + (2 * half / 5) * (l + 0.5);
+    g.traffic.list = g.traffic.list.filter((c) => c.z > p.z + 90 || c.z < p.z - 10);
+    const [a, b, ...rest] = g.racers;
+    Object.assign(a, { x: lx(3), z: p.z + 26, lane: 3, think: 9, damage: 2, invuln: 0, boost: 0 });
+    Object.assign(b, { x: -(half + 4), z: p.z + 52, out: true, speed: 0, damage: 3, invuln: 0, boost: 0 });
+    for (const r of rest) r.z = p.z - 300;
+    return true;
+  }
   if (s === "results") {
     raceTo(20, 6);
     g.player.z = g.race.length - 400;
@@ -228,7 +239,7 @@ function special(s) {
 const frames = [];
 for (const s of wanted) {
   if (special(s)) { /* set up above */ }
-  else if (!SCENES[s]) { console.log("unknown scene " + s + " (have: grid, battle, results, " + Object.keys(SCENES).join(", ") + ")"); continue; }
+  else if (!SCENES[s]) { console.log("unknown scene " + s + " (have: grid, battle, jump, chopper, wreck, results, " + Object.keys(SCENES).join(", ") + ")"); continue; }
   else raceTo(...SCENES[s]);
   const buf = frame();
   writePNG(path.join(OUT, s + ".png"), buf, W, H, 4);

@@ -135,6 +135,20 @@ export function drawShadowNN(ctx, sprite, dx, dy, factor = 1) {
   ctx.imageSmoothingEnabled = prev;
 }
 
+// The sprite's own silhouette laid ON it in black at `alpha`: scorched paint
+// (a burnt-out wreck). Scaled like drawSpriteNN, no offset.
+export function drawCharredNN(ctx, sprite, dx, dy, factor = 1, alpha = 0.6) {
+  const cv = shadowToCanvas(sprite);
+  const w = Math.max(1, Math.round(cv.width * factor));
+  const h = Math.max(1, Math.round(cv.height * factor));
+  const prev = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(cv, Math.round(dx), Math.round(dy), w, h);
+  ctx.globalAlpha = 1;
+  ctx.imageSmoothingEnabled = prev;
+}
+
 // Filled disc (Bresenham-ish span fill) — for suns, glows, wheels, dots.
 export function disc(ctx, cx, cy, r, paletteIdx) {
   ctx.fillStyle = PALETTE[paletteIdx];
