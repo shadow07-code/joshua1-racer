@@ -1,190 +1,222 @@
-// Police HELICOPTER chase — replaces the old (ineffective) cop cars.
+// POLICE HELICOPTER, over the race.
 //
-// Once the player crosses 150 km/h a police chopper flies into the upper part
-// of the road ahead. Every ~15s it locks onto the player's lane (a blinking
-// reticle telegraphs the spot for ~1.1s) and drops a FLAMING BARREL onto the
-// road. The barrel is a static hazard that scrolls toward the player — touch it
-// and you lose a life, so steer clear. Slow back below ~135 km/h and the
-// chopper peels away.
-import { W, PHYS, RACE } from "../config.js";
+// Between RACE.heliFrom and RACE.heliTo of your race a chopper flies in over
+// the road ahead every RACE.heliEvery seconds (one on the first run, a pair
+// after that) and drops BURNING BARRELS: some on a random lane, some on yours.
+// Every drop is telegraphed by a blinking reticle on the road for AIM_TIME
+// first, and a drop never leaves fewer than RACE.heliOpenLanes lanes open
+// around it, so the road always stays drivable.
+//
+// A barrel is a static hazard on the road. Whatever runs into it sets it off:
+// you (a crash, unless you're flying over it off a ramp), a rival (a crash;
+// a TAKEDOWN if you'd just shoved it there), or a car of traffic (knocked off
+// the road). The blast is a fireball on the spot: no flash over the screen,
+// no shake. The choppers fly in screen space over the top of the road.
+import { W, RACE } from "../config.js";
 import { project, yToDist } from "../road.js";
 import { drawSprite, rect, disc, groundShadow } from "../render.js";
 import { SPR_HELI, SPR_BARREL } from "../sprites.js";
+import { checkTrafficHit, smashCar } from "./traffic.js";
 
+const LANES = 5;
 const HELI_W = 14, HELI_H = 16;
 const HELI_HALF_W = HELI_W / 2, HELI_HALF_H = HELI_H / 2;
-const HELI_HOVER_Y = 52;             // hover height once on station
+const HELI_HOVER_Y = 52;             // hover height once on station (screen px)
+// Where its barrels land: on the road a little below the chopper on screen
+// (it flies high; its drop spot is its "ground shadow"), so the blinking
+// reticle there is never hidden under the chopper itself.
+const DROP_Y = HELI_HOVER_Y + 28;
 const HELI_OFFSCREEN_Y = -20;        // parked above the top edge (out of frame)
-const AIM_TIME = 1.1;                // reticle telegraph before a drop
-const ENTER_TIME = 1.7;              // fly-in duration
-const EXIT_TIME = 1.7;               // fly-out duration
-const RELOAD_TIME = 20;              // seconds off-screen between sorties (was 30)
-const FIRST_DELAY = 3;               // first appearance after the chase engages
-const SINGLE_SORTIES = 1;            // first N sorties use one chopper, then a pair
-const SECOND_DROP_DELAY = 1.8;       // 2nd chopper drops this much later than the 1st
-const BARREL_HALF_X = 4;
-const BARREL_HALF_Z = 4;
+export const AIM_TIME = 1.1;         // reticle telegraph before a drop
+const ENTER_TIME = 1.7;              // fly-in
+const EXIT_TIME = 1.7;               // fly-out
+const DROP_GAP = 0.7;                // a chopper's pause between two drops
+const SECOND_DELAY = 0.8;            // the second of a pair starts this much later
+export const BARREL_HALF_X = 4;
+export const BARREL_HALF_Z = 4;
+export const BOOM_TIME = 0.7;        // a blast's fireball
 
-function triggerSpeed() { return PHYS.maxSpeed * (RACE.copTriggerKmh / PHYS.topSpeedKmh); }
-function leaveSpeed()   { return PHYS.maxSpeed * ((RACE.copTriggerKmh - 15) / PHYS.topSpeedKmh); }
-function dropDist()     { return yToDist(HELI_HOVER_Y); }
-const clampBound = (x, b) => Math.max(-b, Math.min(b, x));
-
-const DUAL_DEAD_ZONE = 12;            // px gap in the center dual helis never cross
-
-// A chopper holds station around `homeX` and drifts left/right with a smooth,
-// slightly irregular sway (two out-of-phase sines) so a pair looks like it's
-// patrolling rather than sitting locked in place. `zoneMin`/`zoneMax` hard-limit
-// each chopper to its half of the road (dual mode) so they never crowd together.
-function makeHeli(homeX, dropDelay, swayAmp, zoneMin, zoneMax) {
-  return {
-    x: homeX, homeX,
-    y: HELI_OFFSCREEN_Y,
-    dropDelay,
-    aiming: false,
-    dropped: false,
-    lockX: 0,
-    swayAmp,
-    zoneMin, zoneMax,
-    swayPhase: Math.random() * 6.28,
-    swayPhase2: Math.random() * 6.28,
-    swayFreq: 0.55 + Math.random() * 0.5,
-    rotorPhase: Math.random() * 6,
-    bobPhase: Math.random() * 6,
-    beaconPhase: Math.random() * 6,
-  };
+function laneX(i, halfRoad) {
+  const w = (halfRoad * 2) / LANES;
+  return -halfRoad + w * (i + 0.5);
 }
-
-// Smooth station-keeping target: roam left/right around homeX, clamped to zone.
-function swayTargetX(h, bound) {
-  let x = h.homeX
-    + Math.sin(h.swayPhase) * h.swayAmp
-    + Math.sin(h.swayPhase2) * h.swayAmp * 0.35;
-  x = Math.max(h.zoneMin, Math.min(h.zoneMax, x));
-  return clampBound(x, bound);
+function laneOfX(x, halfRoad) {
+  const w = (halfRoad * 2) / LANES;
+  return Math.max(0, Math.min(LANES - 1, Math.floor((x + halfRoad) / w)));
 }
+// How far up the road a barrel lands: at the chopper's drop spot.
+export function dropDist() { return yToDist(DROP_Y); }
 
 export function makeCopsSystem() {
   return {
-    active: false,
-    phase: "wait",        // wait → enter → aim → exit → wait …
-    phaseT: FIRST_DELAY,  // countdown in wait/enter/exit; counts UP in aim
-    sortie: 0,            // how many sorties flown (decides single vs double)
+    phase: "off",        // off → wait → enter → drop → exit → wait …
+    phaseT: 0,
+    sortie: 0,
     helis: [],
-    barrels: [],
+    barrels: [],         // { x, z, flame, hit }
+    booms: [],           // { x, z, age }: fireballs where barrels went up
+    drops: 0,            // barrels dropped this race (tests, tuning)
   };
 }
 
-// One sortie = choppers fly in, drop, fly out. After SINGLE_SORTIES single runs,
-// every run sends TWO choppers whose drops are staggered. Between runs they sit
-// off-screen for RELOAD_TIME (they're "reloading"), so barrels aren't unlimited.
-export function updateCops(sys, dt, playerZ, playerX, playerSpeed, map, cbs) {
-  // Barrels are static world hazards — always advance their flame + cull. Kept
-  // until they've scrolled well past the player (-50) so they slide off-screen
-  // instead of vanishing just below the car.
+function makeHeli(homeX, lanes, drops, delay) {
+  return {
+    x: homeX, homeX, y: HELI_OFFSCREEN_Y,
+    lanes,               // the lanes this chopper works (a pair splits the road)
+    left: drops,         // drops still to make
+    wait: delay,         // s before its next aim
+    aiming: false, aimT: 0, lockX: 0, lockLane: -1,
+    rotorPhase: Math.random() * 6, bobPhase: Math.random() * 6, beaconPhase: Math.random() * 6,
+    swayPhase: Math.random() * 6.28,
+  };
+}
+
+// The lanes a barrel may land in at `dropZ` right now, or [] if none: lanes
+// with no traffic (where it will be when you get there), no barrel and no ramp
+// within RACE.heliClearM of the drop, and only while that still leaves
+// RACE.heliOpenLanes of them open once the barrel is down.
+export function dropLanes(sys, env, dropZ) {
+  const half = env.map.roadHalfWidth;
+  const tArrive = Math.max(0, dropZ - env.playerZ) / Math.max(10, env.playerSpeed);
+  const near = (z) => Math.abs(z - dropZ) < RACE.heliClearM;
+  const blocked = new Set();
+  for (const c of env.traffic.list) {
+    if (c.smashed) continue;
+    if (!near(c.z + (c.speed || 0) * tArrive)) continue;
+    blocked.add(laneOfX(c.x - 5, half)); blocked.add(laneOfX(c.x + 5, half));   // a car changing lanes holds both
+  }
+  for (const b of sys.barrels) if (!b.hit && near(b.z)) blocked.add(laneOfX(b.x, half));
+  for (const r of env.ramps ? env.ramps.list : []) if (near(r.z)) blocked.add(r.lane);
+  const free = [0, 1, 2, 3, 4].filter((l) => !blocked.has(l));
+  return free.length - 1 >= RACE.heliOpenLanes ? free : [];
+}
+
+// Choose where a chopper drops next: your lane RACE.heliAimAtYou of the time,
+// otherwise a random OTHER lane of its own, always one dropLanes() allows. -1
+// if none.
+function pickLane(sys, env, h) {
+  const ok = dropLanes(sys, env, env.playerZ + dropDist()).filter((l) => h.lanes.includes(l));
+  if (!ok.length) return -1;
+  const yours = laneOfX(env.playerX, env.map.roadHalfWidth);
+  if (ok.includes(yours) && Math.random() < RACE.heliAimAtYou) return yours;
+  const others = ok.filter((l) => l !== yours);
+  const pool = others.length ? others : ok;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+// env: { playerZ, playerX, playerSpeed, map, prog, traffic, ramps, onDrop(),
+// onBoom(barrel) }
+export function updateCops(sys, dt, env) {
+  const half = env.map.roadHalfWidth;
   for (const b of sys.barrels) b.flame += dt;
-  sys.barrels = sys.barrels.filter(b => !b.hit && b.z > playerZ - 50);
+  for (const m of sys.booms) m.age += dt;
+  sys.booms = sys.booms.filter((m) => m.age < BOOM_TIME);
 
-  // Engage / disengage the chase by speed (with hysteresis). The sortie count is
-  // NOT reset here — it persists for the whole run, so once the first single
-  // sortie is flown every later sortie is a pair, even if the player drops below
-  // the trigger speed and re-engages later (progression is independent of whether
-  // high speed was sustained).
-  if (!sys.active && playerSpeed >= triggerSpeed()) {
-    sys.active = true;
-    sys.phase = "wait";
-    sys.phaseT = FIRST_DELAY;
-    sys.helis = [];
-  } else if (sys.active && playerSpeed < leaveSpeed()) {
-    sys.active = false;
-    sys.helis = [];               // they peel away (existing barrels remain)
+  // Traffic runs into barrels: the car is knocked off the road, the barrel goes up.
+  for (const b of sys.barrels) {
+    if (b.hit) continue;
+    const c = checkTrafficHit(env.traffic, { x1: b.x - BARREL_HALF_X, x2: b.x + BARREL_HALF_X, z1: b.z - BARREL_HALF_Z, z2: b.z + BARREL_HALF_Z });
+    if (c) { smashCar(c, b.x); blowUp(sys, b, env); }
   }
-  if (!sys.active) return;
+  sys.barrels = sys.barrels.filter((b) => !b.hit && b.z > env.playerZ - 50);
 
-  const bound = map.roadHalfWidth - 8;
+  const inWindow = env.prog >= RACE.heliFrom && env.prog < RACE.heliTo;
   for (const h of sys.helis) {
-    h.rotorPhase += dt; h.bobPhase += dt; h.beaconPhase += dt;
-    h.swayPhase += h.swayFreq * dt;
-    h.swayPhase2 += h.swayFreq * 0.41 * dt;
+    h.rotorPhase += dt; h.bobPhase += dt; h.beaconPhase += dt; h.swayPhase += dt * 0.8;
   }
 
+  if (sys.phase === "off") {
+    if (inWindow) { sys.phase = "wait"; sys.phaseT = 2; }
+    return;
+  }
   if (sys.phase === "wait") {
+    if (!inWindow) return;                         // past the window: no more runs
     sys.phaseT -= dt;
-    if (sys.phaseT <= 0) {
-      const dbl = sys.sortie >= SINGLE_SORTIES;
-      // Single chopper roams across the centre; a pair takes the left/right halves
-      // and patrols its own side with a dead zone in the middle so they never
-      // crowd each other. Drops are staggered (dropDelay).
-      if (dbl) {
-        const half = DUAL_DEAD_ZONE / 2;
-        sys.helis = [
-          makeHeli(-bound * 0.5, 0, bound * 0.26, -bound, -half),
-          makeHeli( bound * 0.5, SECOND_DROP_DELAY, bound * 0.26, half, bound),
-        ];
-      } else {
-        sys.helis = [makeHeli(0, 0, bound * 0.5, -bound, bound)];
-      }
-      sys.phase = "enter";
-      sys.phaseT = ENTER_TIME;
+    if (sys.phaseT > 0) return;
+    if (sys.sortie === 0) {
+      sys.helis = [makeHeli(0, [0, 1, 2, 3, 4], RACE.heliDrops, 0)];
+    } else {
+      const more = () => 1 + (Math.random() < 0.5 ? 1 : 0);
+      sys.helis = [
+        makeHeli(-half * 0.5, [0, 1, 2], more(), 0),
+        makeHeli(half * 0.5, [2, 3, 4], more(), SECOND_DELAY),
+      ];
     }
-  } else if (sys.phase === "enter") {
+    sys.phase = "enter"; sys.phaseT = ENTER_TIME;
+    return;
+  }
+  if (sys.phase === "enter") {
     sys.phaseT -= dt;
-    const f = 1 - Math.max(0, sys.phaseT) / ENTER_TIME;        // 0 → 1
+    const f = 1 - Math.max(0, sys.phaseT) / ENTER_TIME;
+    for (const h of sys.helis) h.y = HELI_OFFSCREEN_Y + (HELI_HOVER_Y - HELI_OFFSCREEN_Y) * f;
+    if (sys.phaseT <= 0) sys.phase = "drop";
+    return;
+  }
+  if (sys.phase === "drop") {
+    let busy = false;
     for (const h of sys.helis) {
-      h.y = HELI_OFFSCREEN_Y + (HELI_HOVER_Y - HELI_OFFSCREEN_Y) * f;
-      h.x += (h.homeX - h.x) * Math.min(1, dt * 2);            // settle onto station
-    }
-    if (sys.phaseT <= 0) { sys.phase = "aim"; sys.phaseT = 0; }
-  } else if (sys.phase === "aim") {
-    sys.phaseT += dt;                                          // counts up
-    let allDropped = true;
-    for (const h of sys.helis) {
-      h.y = HELI_HOVER_Y + Math.sin(h.bobPhase * 2) * 1.5;    // hover bob
-      const localT = sys.phaseT - h.dropDelay;
-      // Before its turn (and after it has dropped) a chopper just sways on station.
-      if (h.dropped || localT < 0) {
-        const tx = swayTargetX(h, bound);
-        h.x += (tx - h.x) * Math.min(1, dt * 2.2);
-        if (!h.dropped) allDropped = false;
+      h.y = HELI_HOVER_Y + Math.sin(h.bobPhase * 2) * 1.5;
+      if (h.left <= 0) {                           // done: sway on station
+        h.x += (h.homeX + Math.sin(h.swayPhase) * 10 - h.x) * Math.min(1, dt * 2);
         continue;
       }
-      allDropped = false;
-      // Its drop window: lock onto the player's lane, telegraph, then drop there.
-      if (!h.aiming) { h.aiming = true; h.lockX = Math.max(h.zoneMin, Math.min(h.zoneMax, clampBound(playerX, bound))); }
-      h.x += Math.sign(h.lockX - h.x) * Math.min(Math.abs(h.lockX - h.x), 50 * dt);
-      if (localT >= AIM_TIME) {
-        sys.barrels.push({ x: h.lockX, z: playerZ + dropDist(), flame: Math.random() * 6.28, hit: false });
-        h.dropped = true;
-        h.aiming = false;                                      // reticle off, resume sway
-        cbs?.onDrop?.();
+      busy = true;
+      if (!inWindow) { h.left = 0; h.aiming = false; continue; }   // the window closed: stand down
+      if (!h.aiming) {
+        h.wait -= dt;
+        if (h.wait > 0) continue;
+        const lane = pickLane(sys, env, h);
+        if (lane < 0) { h.wait = 0.4; continue; } // nowhere fair to drop: look again shortly
+        h.aiming = true; h.aimT = 0; h.lockLane = lane; h.lockX = laneX(lane, half);
+      }
+      // Line up over the lane, the reticle blinking on the road below...
+      h.x += Math.sign(h.lockX - h.x) * Math.min(Math.abs(h.lockX - h.x), 60 * dt);
+      h.aimT += dt;
+      if (h.aimT < AIM_TIME) continue;
+      // ...and drop, if that lane is still a fair place for a barrel.
+      h.aiming = false; h.left -= 1; h.wait = DROP_GAP;
+      if (dropLanes(sys, env, env.playerZ + dropDist()).includes(h.lockLane)) {
+        sys.barrels.push({ x: h.lockX, z: env.playerZ + dropDist(), flame: Math.random() * 6.28, hit: false, aimed: h.aimT });
+        sys.drops += 1;
+        env.onDrop && env.onDrop();
       }
     }
-    // Both choppers leave together — exit only once every chopper has dropped.
-    if (allDropped) { sys.phase = "exit"; sys.phaseT = EXIT_TIME; }
-  } else if (sys.phase === "exit") {
+    if (!busy) { sys.phase = "exit"; sys.phaseT = EXIT_TIME; }
+    return;
+  }
+  if (sys.phase === "exit") {
     sys.phaseT -= dt;
-    const f = 1 - Math.max(0, sys.phaseT) / EXIT_TIME;        // 0 → 1
-    for (const h of sys.helis) {
-      h.y = HELI_HOVER_Y + (HELI_OFFSCREEN_Y - HELI_HOVER_Y) * f;   // climb out of frame
-    }
+    const f = 1 - Math.max(0, sys.phaseT) / EXIT_TIME;
+    for (const h of sys.helis) h.y = HELI_HOVER_Y + (HELI_OFFSCREEN_Y - HELI_HOVER_Y) * f;
     if (sys.phaseT <= 0) {
       sys.helis = [];
-      sys.sortie++;
-      sys.phase = "wait";
-      sys.phaseT = RELOAD_TIME;                                // 30s reload
+      sys.sortie += 1;
+      sys.phase = "wait"; sys.phaseT = RACE.heliEvery;
     }
   }
 }
 
-// Player hit test against armed barrels. Returns the barrel (caller marks .hit).
+// A barrel goes up: a fireball where it stood.
+export function blowUp(sys, b, env) {
+  if (b.hit) return;
+  b.hit = true;
+  sys.booms.push({ x: b.x, z: b.z, age: 0 });
+  env && env.onBoom && env.onBoom(b);
+}
+
+// The barrel a car's box (z, x world) runs into, or null.
 export function checkBarrelHit(sys, box) {
   for (const b of sys.barrels) {
+    if (b.hit) continue;
     const x1 = b.x - BARREL_HALF_X, x2 = b.x + BARREL_HALF_X;
     const z1 = b.z - BARREL_HALF_Z, z2 = b.z + BARREL_HALF_Z;
     if (box.x1 < x2 && box.x2 > x1 && box.z1 < z2 && box.z2 > z1) return b;
   }
   return null;
 }
+
+// Is a chopper over the road right now (its rotor should be heard)?
+export function helisUp(sys) { return sys.helis.length > 0; }
 
 // ── Drawing ─────────────────────────────────────────────────────────────────
 function drawFlame(ctx, cx, topY, t) {
@@ -216,8 +248,32 @@ function drawRotor(ctx, cx, cy, t) {
   disc(ctx, cx, cy, 2, 4);                        // dark hub
 }
 
+// A barrel going up, pinned to its spot: a fireball (white-hot core, yellow,
+// orange) that swells and turns to smoke, and sparks flung out. No flash
+// over the screen. prog 0 -> 1.
+export function drawBoom(ctx, prog, cx, cy) {
+  const r = (3 + prog * 16) | 0;
+  if (prog < 0.85) {
+    disc(ctx, cx, cy, r, 9);
+    disc(ctx, cx, cy, (r * 0.68) | 0, 5);
+    if (prog < 0.4) disc(ctx, cx, cy, (r * 0.38) | 0, 1);
+  }
+  if (prog > 0.5) {
+    disc(ctx, cx, cy, (r * 0.7) | 0, 4);
+    disc(ctx, cx - 3, cy - 3, (r * 0.4) | 0, 3);
+    disc(ctx, cx + 3, cy + 2, (r * 0.4) | 0, 3);
+  }
+  if (prog < 0.8) {
+    const spread = 4 + prog * 20;
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * Math.PI * 2 + 0.4;
+      rect(ctx, (cx + Math.cos(a) * spread) | 0, (cy + Math.sin(a) * spread) | 0, 2, 2, (i & 1) ? 5 : 9);
+    }
+  }
+}
+
 export function drawCops(ctx, sys, map, playerZ, playerX) {
-  // Barrels (on the road), back-to-front.
+  // Barrels on the road, back to front.
   const sorted = sys.barrels.slice().sort((a, b) => b.z - a.z);
   for (const b of sorted) {
     const p = project(map, playerZ, playerX, b);
@@ -226,22 +282,22 @@ export function drawCops(ctx, sys, map, playerZ, playerX) {
     drawSprite(ctx, SPR_BARREL, p.sx - 4, p.sy - 4);
     drawFlame(ctx, p.sx, p.sy - 4, b.flame);
   }
-
-  if (!sys.active || sys.helis.length === 0) return;
-  const screenCx = W / 2 + map.biasX;
-
-  // Aiming reticles on the road, one per chopper currently lining up a drop.
-  for (const h of sys.helis) {
-    if (h.aiming && !h.dropped) {
-      const rp = project(map, playerZ, playerX, { x: h.lockX, z: playerZ + dropDist() });
-      if (rp) drawReticle(ctx, rp.sx, rp.sy, h.beaconPhase);
-    }
+  // Blasts where barrels went up.
+  for (const m of sys.booms) {
+    const p = project(map, playerZ, playerX, m);
+    if (p) drawBoom(ctx, m.age / BOOM_TIME, p.sx, p.sy);
   }
-
-  // Choppers (each at its own animated screen position — flies in/out of frame).
+  if (!sys.helis.length) return;
+  const screenCx = W / 2 + map.biasX;
+  // The reticle on the road under each chopper lining up a drop.
   for (const h of sys.helis) {
-    const hx = (screenCx + h.x) | 0;
-    const hy = h.y | 0;
+    if (!h.aiming) continue;
+    const rp = project(map, playerZ, playerX, { x: h.lockX, z: playerZ + dropDist() });
+    if (rp) drawReticle(ctx, rp.sx, rp.sy, h.beaconPhase);
+  }
+  // The choppers.
+  for (const h of sys.helis) {
+    const hx = (screenCx + h.x) | 0, hy = h.y | 0;
     drawSprite(ctx, SPR_HELI, hx - HELI_HALF_W, hy - HELI_HALF_H);
     if (Math.floor(h.beaconPhase / 0.18) % 2 === 0) rect(ctx, hx - 1, hy - HELI_HALF_H + 5, 2, 1, 1);
     drawRotor(ctx, hx, hy - 1, h.rotorPhase);

@@ -2,7 +2,7 @@
 // Network-first for the app shell (HTML/JS/manifest) so updates roll out the
 // moment the player is online; cache-first for static icons. Falls back to the
 // cache when offline so the installed PWA still launches.
-const VERSION = "joshua1-v53";
+const VERSION = "joshua1-v54";
 const ASSETS = [
   "./",
   "./index.html",
@@ -36,6 +36,7 @@ const ASSETS = [
   "./src/entities/traffic.js",
   "./src/entities/racers.js",
   "./src/entities/ramps.js",
+  "./src/entities/cops.js",
   "./src/entities/smoke.js"
 ];
 

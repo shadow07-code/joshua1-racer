@@ -19,6 +19,10 @@ const within = (r, x0, y0, x1, y1) => r.x >= x0 && r.x <= x1 && r.y >= y0 && r.y
 const fresh = (settle = 0) => {
   H.seed(7); if (g.state !== STATES.TITLE) g.state = STATES.TITLE; H.tick(); H.startRace();
   g.racers.length = 0;
+  // These checks are about traffic and feel: no ramps, no chopper (its
+  // barrels knock traffic off the road) — verify_air covers those.
+  g.ramps.list = []; g.ramps.nextZ = 1e9;
+  Object.assign(g.cops, { phase: "wait", phaseT: 1e9, helis: [], barrels: [], booms: [] });
   for (let i = 0; i < Math.round(settle * 60); i++) { g.player.invuln = 99; g.player.lives = 3; H.tick(); }
   if (settle) {
     H.run(0.5);   // let any freeze / shove from the settle finish

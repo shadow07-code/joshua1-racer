@@ -16,6 +16,7 @@ import {
 import {
   initAudio, resumeAudio, suspendAudio, startMusic, stopMusic, setMusicIntensity, setMusicTempoFactor, setMusicLift,
   playFlourish, tapeStopMusic, engineWindDown, sfxRivalPass, sfxJump, sfxLand,
+  sfxBarrelDrop, sfxExplosion, startHeliSound, stopHeliSound,
   startEngine, setEngine, stopEngine, setEngineNitro, setEngineStrain, getEngineStyle, setEngineStyle,
   sfxAccelAccent, sfxPickup, sfxCrash, sfxBump, sfxCombo, sfxComboTier, sfxChainBank,
   sfxWhoosh, sfxPerfect, sfxHeartbeat, sfxLightsOn,
@@ -40,6 +41,7 @@ import { RACES, raceById, getCareer, selectRace, recordResult } from "./career.j
 import { dailyRace, getDaily, recordDaily, shareLine } from "./dailyrace.js";
 import { updateSmoke, drawSmoke } from "./entities/smoke.js";
 import { makeRampSystem, updateRamps, rampUnder, startJump, updateAir, drawRamps } from "./entities/ramps.js";
+import { makeCopsSystem, updateCops, drawCops, checkBarrelHit, blowUp, helisUp } from "./entities/cops.js";
 import { makeScenerySystem, updateScenery, drawScenery } from "./scenery.js";
 import {
   drawTitleScreen, drawPaused, drawCountdown, drawTutorialOverlay, drawSteerHints, drawShieldMsg,
@@ -343,7 +345,7 @@ function startRaceMusic() {
   setMusicIntensity(last ? 2 : 0);
   if (last) setMusicLift(true);
 }
-function stopAllLoopingSfx() { stopEngine(); setEngineNitro(false); }
+function stopAllLoopingSfx() { stopEngine(); setEngineNitro(false); stopHeliSound(); g._heliSoundOn = false; }
 
 // Pause/resume helpers — pausing silences music + engine (and suspends the audio
 // context) so sound stops IMMEDIATELY, even mid-note. Resuming restarts both.
@@ -432,6 +434,8 @@ function newRaceSetup() {
   g.traffic.nextRowZ = RACE.firstTrafficZ;              // a clean launch off the grid
   g.racers = makeField(g.race, g.map);
   g.ramps = makeRampSystem();
+  g.cops = makeCopsSystem();
+  g._heliSoundOn = false;
   g.order = standings([g.player, ...g.racers]);
   g.place = g.order.indexOf(g.player) + 1;
   g.scenery = makeScenerySystem();
@@ -606,10 +610,10 @@ function onBump(a, b) {
 // you'd just shoved it, it's a TAKEDOWN: a callout, a chime and a slug of nitro
 // — and it holds a GRUDGE (racers.js) for the rest of the race. Take the same
 // rival down AGAIN and the tank fills right up.
-function rivalCrashed(r) {
+function rivalCrashed(r, what) {
   if (Math.abs(r.z - g.player.z) < 100) {
     onBump(r, r);
-    sfxBump(panFor(r.x));
+    if (!(what && what.flame !== undefined)) sfxBump(panFor(r.x));   // (a barrel has its own bang)
   }
   if (!g.finished && g.raceTime - (r.youHitAt ?? -99) < RACE.takedownWindow) {
     r.youHitAt = -99;
@@ -624,7 +628,18 @@ function rivalCrashed(r) {
 }
 
 function raceEnv() {
-  return { t: g.raceTime, traffic: g.traffic, map: g.map, player: g.player, raceLen: g.race.length, onCrash: rivalCrashed, ramps: g.ramps };
+  return { t: g.raceTime, traffic: g.traffic, map: g.map, player: g.player, raceLen: g.race.length, onCrash: rivalCrashed, ramps: g.ramps,
+    cops: g.cops, copsEnv: copsEnv() };
+}
+// What the choppers need each frame (and the sound of a barrel going up near you).
+function copsEnv() {
+  const p = g.player;
+  return {
+    playerZ: p.z, playerX: p.x, playerSpeed: p.speed, map: g.map, traffic: g.traffic, ramps: g.ramps,
+    prog: Math.min(1, p.z / g.race.length),
+    onDrop: sfxBarrelDrop,
+    onBoom: (b) => { if (Math.abs(b.z - g.player.z) < 110) sfxExplosion(); },
+  };
 }
 
 // Back on the ground after a ramp: a thump, and nitro for the air, more for
@@ -691,6 +706,7 @@ function updateWreck(dt) {
   g.raceTime += sdt;
   updateTraffic(g.traffic, sdt, p.z, g.map, { playerX: p.x }, 0, false);
   updateRacers(g.racers, sdt, raceEnv());
+  updateCops(g.cops, sdt, copsEnv());
   updateSmoke(p, sdt);
   decayFx(dt);
   g.wreck = Math.max(0, g.wreck - dt);
@@ -967,8 +983,8 @@ function updateRace(dt) {
   // can touch you, and every car that passes under you counts on landing.
   updateRamps(g.ramps, p.z, g.traffic, g.map, g.race.length);
   if (p.air > 0) {
-    for (const c of g.traffic.list) {
-      if (c.smashed || c.flownBy === p) continue;
+    for (const c of [...g.traffic.list, ...g.cops.barrels]) {
+      if (c.smashed || c.hit || c.flownBy === p) continue;
       if (c.z < p.z && c.z > p.z - 10 && Math.abs(c.x - p.x) < 12) { c.flownBy = p; p.airOver = (p.airOver || 0) + 1; }
     }
     if (updateAir(p, dt)) landed();
@@ -980,6 +996,10 @@ function updateRace(dt) {
 
   // ── Traffic, then the rivals, then contact between racers (not in the air) ──
   updateTraffic(g.traffic, dt, p.z, g.map, { playerX: p.x, onNearMiss }, 0, false);
+  // ── The police helicopter ── runs over the road, dropping burning barrels.
+  updateCops(g.cops, dt, copsEnv());
+  const choppers = helisUp(g.cops);
+  if (choppers !== g._heliSoundOn) { g._heliSoundOn = choppers; if (choppers) startHeliSound(); else stopHeliSound(); }
   updateRacers(g.racers, dt, raceEnv());
   resolveBumps(field.filter((c) => !(c.air > 0)), onBump, g.map.roadHalfWidth, dt);
   // A rival going past you (or you past it) within a lane or two: its engine
@@ -1033,6 +1053,18 @@ function updateRace(dt) {
       const side = p.x > t.x ? 1 : -1;
       p.bounce = side * RACE.crashShovePx;
       knockCar(t, -side, p.z < t.z);
+      if (takeHit()) return;
+      g.hitStop = Math.max(g.hitStop, RACE.crashHitStop);
+    }
+  }
+  // ── A burning barrel ── it goes up, and it's a crash (fly over it off a ramp).
+  if (!g.finished && p.invuln <= 0 && !(p.air > 0)) {
+    const b = checkBarrelHit(g.cops, playerBox(p));
+    if (b) {
+      blowUp(g.cops, b, null);
+      sfxExplosion();
+      applyCollisionLoss(p, 0.55, 1.5);
+      p.bounce = (p.x > b.x ? 1 : -1) * RACE.crashShovePx;
       if (takeHit()) return;
       g.hitStop = Math.max(g.hitStop, RACE.crashHitStop);
     }
@@ -1121,6 +1153,9 @@ function drawWorld() {
   drawNightShade(ctx, ns, beamAnchor(p, g.map, ns));
   drawNightLights(ctx, g.traffic, g.map, p.z, p.x, ns);
   drawRacerLights(ctx, g.racers, g.map, p.z, p.x, ns.on && ns.dark > 0.2);
+  // The choppers, their barrels and reticles, over the night (a burning barrel
+  // you can't see in the dark would be a cheap crash).
+  drawCops(ctx, g.cops, g.map, p.z, p.x);
   drawPlayer(ctx, p, g.map);
   drawPlayerLights(ctx, p, g.map, ns);
 }

@@ -248,6 +248,19 @@ export const RACE = {
   rampGrow: 0.2,
   rampNitro: 0.08,
   rampNitroPerCar: 0.12,
+  // POLICE HELICOPTER (entities/cops.js): over the road between heliFrom and
+  // heliTo of your race, a run every heliEvery s (one chopper first, then a
+  // pair, each making 1-2 drops). The first run drops heliDrops burning
+  // barrels. A drop is aimed at your lane heliAimAtYou of the time, otherwise
+  // at a random OTHER lane, each telegraphed by a blinking reticle, and never leaves
+  // fewer than heliOpenLanes lanes open within heliClearM of it.
+  heliFrom: 0.12,
+  heliTo: 0.85,
+  heliEvery: 20,
+  heliDrops: 2,
+  heliAimAtYou: 0.3,
+  heliOpenLanes: 2,
+  heliClearM: 22,
   // Racing feedback.
   placeCalloutCool: 0.6,    // s between "P3!" callouts
   takedownWindow: 1.5,      // s after you touched a rival that its traffic crash is YOUR takedown

@@ -23,6 +23,7 @@ import { project } from "../road.js";
 import { drawSpriteNN, drawShadowNN, rect } from "../render.js";
 import { checkTrafficHit, knockCar } from "./traffic.js";
 import { rampUnder, startJump, updateAir, airHeight, airScale } from "./ramps.js";
+import { checkBarrelHit, blowUp, BARREL_HALF_X } from "./cops.js";
 
 const LANES = 5;
 const SCALE = 1.05;                         // the player's own blit scale (player.js)
@@ -63,8 +64,8 @@ export const TEMPERS = {
 const CAR_TEMPER = { rosso: "closer", midnight: "blocker", jade: "ace", phantom: "bully", sunburst: "wildcard", chrome: "ace", elevate: "ace" };
 export function temperFor(carId) { return CAR_TEMPER[carId] || "ace"; }
 
-// Metres from `z` to the nearest traffic in `lane` (within `range`), or
-// Infinity: racers don't count.
+// Metres from `z` to the nearest traffic (or burning barrel) in `lane` within
+// `range`, or Infinity: racers don't count.
 function trafficFrom(z, lane, env, range) {
   const lx = laneX(lane, env.map.roadHalfWidth);
   let best = Infinity;
@@ -75,8 +76,16 @@ function trafficFrom(z, lane, env, range) {
     if (Math.abs(c.x - lx) >= (c.skin.w * c.skin.scale / 2) * 0.6 + HALF_X + 3) continue;
     best = Math.min(best, Math.max(0, dz));
   }
+  for (const b of env.cops ? env.cops.barrels : []) {
+    if (b.hit) continue;
+    const dz = b.z - z;
+    if (dz < -6 || dz > range || Math.abs(b.x - lx) >= BARREL_HALF_X + HALF_X + 3) continue;
+    best = Math.min(best, Math.max(0, dz));
+  }
   return best;
 }
+// A racer (you or a rival), as against traffic or a barrel.
+const isRacer = (o) => !!o && (o.isPlayer || o.pace !== undefined);
 // Has the player a way out: any of these lanes on the road and clear of
 // traffic for RACE.escapeM ahead of them?
 function escapeOpen(env, lanes) {
@@ -143,6 +152,15 @@ function laneClear(r, lane, env, all, look) {
     const d = Math.max(0, dz);
     if (d < best) { best = d; blocker = c; }
   }
+  // A burning barrel blocks a lane like a stopped car.
+  for (const b of env.cops ? env.cops.barrels : []) {
+    if (b.hit) continue;
+    const dz = b.z - r.z;
+    if (dz < -6 || dz > look) continue;
+    if (Math.abs(b.x - lx) >= BARREL_HALF_X + HALF_X + 3) continue;
+    const d = Math.max(0, dz);
+    if (d < best) { best = d; blocker = b; }
+  }
   for (const o of all) {
     if (o === r) continue;
     const dz = o.z - r.z;
@@ -196,7 +214,7 @@ function decide(r, env, all) {
     return;
   }
   r.lift = 0;
-  const racerAhead = here.blocker && here.blocker.skin === undefined;
+  const racerAhead = isRacer(here.blocker);
   if (here.d >= look) {
     // CLOSER: an open lane is a lane with no tow in it. A racer just ahead in
     // the next lane is a slipstream to sit in.
@@ -355,7 +373,10 @@ export function updateRacers(racers, dt, env) {
       if (dx < 16) { r.nmSeen.add(c); r.nitro = Math.min(1, r.nitro + RACE.aiNitroPerPass); }
     }
     if (r.invuln <= 0 && !unseen && !(r.air > 0)) {
-      const hit = checkTrafficHit(env.traffic, { x1: r.x - HALF_X, x2: r.x + HALF_X, z1: r.z - HALF_Z, z2: r.z + HALF_Z });
+      const box = { x1: r.x - HALF_X, x2: r.x + HALF_X, z1: r.z - HALF_Z, z2: r.z + HALF_Z };
+      // Traffic, or a burning barrel (which goes up).
+      const barrel = env.cops ? checkBarrelHit(env.cops, box) : null;
+      const hit = barrel || checkTrafficHit(env.traffic, box);
       if (hit) {
         r.speed *= 0.45;
         r.invuln = 1.4;
@@ -364,7 +385,8 @@ export function updateRacers(racers, dt, env) {
         r.bandOff = RACE.bandCrashOff;
         const side = r.x > hit.x ? 1 : -1;
         r.knock = side * RACE.crashShovePx;
-        knockCar(hit, -side, r.z < hit.z);
+        if (barrel) blowUp(env.cops, barrel, env.copsEnv);
+        else knockCar(hit, -side, r.z < hit.z);
         if (env.onCrash) env.onCrash(r, hit);
       }
     }

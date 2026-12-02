@@ -42,6 +42,7 @@ const until = (cond, max = 30) => { for (let i = 0; i < max && !cond(); i++) H.t
 const quietRoad = () => {
   g.traffic.list = []; g.traffic.nextRowZ = g.player.z + 1e6;
   if (g.ramps) { g.ramps.list = []; g.ramps.nextZ = g.player.z + 1e6; }
+  if (g.cops) { g.cops.barrels = []; g.cops.booms = []; g.cops.helis = []; g.cops.phase = "wait"; g.cops.phaseT = 1e9; }
 };
 const car = (dz, dx, speed = 15) => {
   const c = { skin: TRAFFIC_SKINS[0], z: g.player.z + dz, x: g.player.x + dx, laneIdx: 2, speed, cruise: speed,

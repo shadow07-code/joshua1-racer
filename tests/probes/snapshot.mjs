@@ -191,6 +191,30 @@ function special(s) {
     Object.assign(g, { shieldMsg: "P2!", shieldMsgTimer: 1, msgGold: true, msgPrio: 0, placeFlash: 0.5, placeUp: true });
     return true;
   }
+  // Mid-jump off a ramp over a car, the next ramp ahead.
+  if (s === "jump") {
+    raceTo(20, 7);
+    const p = g.player, half = g.map.roadHalfWidth, lx = (l) => -half + (2 * half / 5) * (l + 0.5);
+    g.traffic.list = g.traffic.list.filter((c) => c.z > p.z + 60);
+    g.ramps.list = [{ z: p.z + 3, x: lx(2), lane: 2, used: new WeakSet() }, { z: p.z + 75, x: lx(4), lane: 4, used: new WeakSet() }];
+    g.ramps.nextZ = p.z + 1e6;
+    p.x = lx(2);
+    for (let i = 0; i < 30 && !(p.air > 0); i++) HN.tick();
+    for (let i = 0; i < 60 && p.air > p.airT / 2; i++) HN.tick();
+    return true;
+  }
+  // The chopper lining up a drop (its reticle), a barrel burning, one going up.
+  if (s === "chopper") {
+    raceTo(30, 11);
+    const p = g.player, half = g.map.roadHalfWidth, lx = (l) => -half + (2 * half / 5) * (l + 0.5);
+    g.traffic.list = g.traffic.list.filter((c) => c.z > p.z + 90 || c.z < p.z - 10);
+    Object.assign(g.cops, { phase: "drop", phaseT: 0 });
+    g.cops.helis = [{ x: lx(3), homeX: lx(3), y: 52, lanes: [0, 1, 2, 3, 4], left: 1, wait: 0, aiming: true, aimT: 0.3,
+      lockX: lx(3), lockLane: 3, rotorPhase: 0.3, bobPhase: 0, beaconPhase: 0.1, swayPhase: 0 }];
+    g.cops.barrels = [{ x: lx(1), z: p.z + 45, flame: 1, hit: false }];
+    g.cops.booms = [{ x: lx(4), z: p.z + 22, age: 0.18 }];
+    return true;
+  }
   if (s === "results") {
     raceTo(20, 6);
     g.player.z = g.race.length - 400;
