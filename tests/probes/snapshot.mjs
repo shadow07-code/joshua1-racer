@@ -226,11 +226,14 @@ function special(s) {
     for (const r of rest) r.z = p.z - 300;
     return true;
   }
-  if (s === "results") {
+  // The results (as PLAYER1: the board asks for a name); "resultsrank": the
+  // same results once the world board has answered with a new best.
+  if (s === "results" || s === "resultsrank") {
     raceTo(20, 6);
     g.player.z = g.race.length - 400;
     g.racers.forEach((r, i) => { r.z = g.player.z + (i < 2 ? 40 + i * 30 : -60 - i * 25); });
     for (let i = 0; i < 60 * 12 && g.state !== STATES.GAME_OVER; i++) { g.player.invuln = 99; HN.tick(); }
+    if (s === "resultsrank" && g.results) g.results.board = { state: "ok", rank: 3, total: 41, pb: true, record: false };
     HN.tick();
     return true;
   }
@@ -239,7 +242,7 @@ function special(s) {
 const frames = [];
 for (const s of wanted) {
   if (special(s)) { /* set up above */ }
-  else if (!SCENES[s]) { console.log("unknown scene " + s + " (have: grid, battle, jump, chopper, wreck, results, " + Object.keys(SCENES).join(", ") + ")"); continue; }
+  else if (!SCENES[s]) { console.log("unknown scene " + s + " (have: grid, battle, jump, chopper, wreck, results, resultsrank, " +Object.keys(SCENES).join(", ") + ")"); continue; }
   else raceTo(...SCENES[s]);
   const buf = frame();
   writePNG(path.join(OUT, s + ".png"), buf, W, H, 4);

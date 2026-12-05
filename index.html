@@ -517,6 +517,24 @@
     .lb-rank { color: var(--dmg-light); min-width: 20px; }
     .lb-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .lb-score { font-variant-numeric: tabular-nums; }
+    /* The car that set the time: a small square in its livery. */
+    .lb-swatch { width: 8px; height: 8px; border-radius: 2px; flex: none; background: transparent; }
+    .lb-gap, .lb-hint { text-align: center; font-size: 11px; letter-spacing: 1px; color: var(--dmg-light); padding: 4px 0; }
+    /* Board title between the arrows that flip boards. */
+    .lb-head { display: flex; align-items: center; gap: 6px; }
+    .lb-head .panel-title { flex: 1; font-size: 12px; letter-spacing: 1px; line-height: 1.3; }
+    .lb-arrow {
+      flex: none; width: 36px; height: 36px;
+      font: inherit; font-size: 14px; color: var(--dmg-lightest);
+      background: transparent; border: 2px solid var(--dmg-dark); border-radius: 6px;
+      cursor: pointer; -webkit-tap-highlight-color: transparent;
+    }
+    .lb-arrow:active { background: var(--dmg-dark); }
+    /* One size for every board, so the arrows never move under your thumb as
+       you flip between a full board and an empty one: the list takes what's
+       left and scrolls. */
+    #leaderboard .panel-box { height: min(90%, 720px); }
+    #leaderboard .lb-list { flex: 1 1 0; }
 
     /* Game-over action bar — pinned to the bottom of the viewport. */
     #gameover-actions {
@@ -533,6 +551,9 @@
     }
     #gameover-actions.show { display: flex; }
     #gameover-actions .btn-go, #gameover-actions .btn-ghost { flex: none; }
+    /* SHARE (a finished daily) | BOARD | MENU share one row. */
+    #gameover-actions .go-row { display: flex; gap: 8px; }
+    #gameover-actions .go-row > button { flex: 1 1 0; }
     /* Pause-menu buttons stack vertically at their natural height. */
     #pause-menu .btn-go, #pause-menu .btn-ghost { flex: none; }
     /* Sound controls inside the pause menu (reuses .snd-row / .snd-opt). */
@@ -747,10 +768,14 @@
     </div>
   </div>
 
-  <!-- Global leaderboard -->
-  <div id="leaderboard" class="panel" role="dialog" aria-label="Leaderboard">
+  <!-- World boards: each race's top 20, flipped through with the arrows -->
+  <div id="leaderboard" class="panel" role="dialog" aria-label="World boards">
     <div class="panel-box">
-      <div class="panel-title">🏆 TOP 20</div>
+      <div class="lb-head">
+        <button id="lb-prev" class="lb-arrow" aria-label="Previous board">◀</button>
+        <div id="lb-title" class="panel-title">WORLD BOARD</div>
+        <button id="lb-next" class="lb-arrow" aria-label="Next board">▶</button>
+      </div>
       <div id="lb-status" class="lb-status"></div>
       <div id="lb-list" class="lb-list"></div>
       <div class="panel-row">
@@ -777,6 +802,7 @@
       <div class="panel-title">🏆 RACES</div>
       <div id="races-list" class="garage-list"></div>
       <div class="panel-row">
+        <button id="races-boards" class="btn-ghost">🌐 BOARDS</button>
         <button id="races-back" class="btn-go">BACK</button>
       </div>
     </div>
@@ -786,8 +812,11 @@
   <div id="gameover-actions">
     <button id="go-next" class="btn-go">NEXT RACE ▶</button>
     <button id="go-again" class="btn-go">RETRY</button>
-    <button id="go-share" class="btn-ghost">SHARE</button>
-    <button id="go-exit" class="btn-ghost">MENU</button>
+    <div class="go-row">
+      <button id="go-share" class="btn-ghost">SHARE</button>
+      <button id="go-board" class="btn-ghost">🌐 BOARD</button>
+      <button id="go-exit" class="btn-ghost">MENU</button>
+    </div>
   </div>
 
   <!-- Pause menu -->

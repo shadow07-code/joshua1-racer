@@ -15,6 +15,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SUITES = [
   "verify_race.mjs",      // the race: grid, launch, nitro, contact, lives/DNF, finish, career
   "verify_daily.mjs",     // the daily race: the date's race, the streak, picking/racing/sharing it
+  "verify_boards.mjs",    // world time boards: API (mock Redis), posting, the panel, the daily's seeded road
   "verify_air.mjs",       // ramps and jumps (you and the rivals)
   "verify_fun.mjs",       // feel that carried over: impacts, shaves, contact, input, stereo, ELEVATE
   "verify_feel.mjs",      // feel + graphics pass, asserted against recorded draws

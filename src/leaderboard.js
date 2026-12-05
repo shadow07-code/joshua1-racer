@@ -1,6 +1,7 @@
 // Client-side leaderboard helper — talks to /api/leaderboard, with graceful
 // offline behavior (cached results + one-shot pending-submit retry) and the
-// player's remembered name.
+// player's remembered name. The racing game's per-race TIME BOARDS are at the
+// bottom; the score board above them is the endless game's.
 
 const API = "/api/leaderboard";
 const NAME_KEY = "joshua1.playerName";   // NOT versioned — the player keeps their name
@@ -75,11 +76,11 @@ function cachedWorldBest() {
   return e.length ? Math.max(0, Math.floor(e[0].score || 0)) : 0;
 }
 
-async function request(method, body) {
+async function request(method, body, query = "") {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const r = await fetch(API, {
+    const r = await fetch(API + query, {
       method,
       headers: body ? { "Content-Type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
@@ -167,4 +168,157 @@ export async function flushPending() {
 
 export function cachedTop() {
   return readCache();
+}
+
+// ── PER-RACE TIME BOARDS ──────────────────────────────────────────────────────
+// Every finished race goes up on its board: one per career race ("r1".."r8"),
+// one per day for the DAILY ("d2026-12-02"). The server keeps each name's
+// best time. These post a time, read a board, remember where your best stood,
+// and keep a time that couldn't be sent (offline) to send on the next load.
+const BOARD_CACHE_KEY = "joshua1.board.cache.v1";     // { [board]: { entries, total, ts } }
+const BOARD_MINE_KEY = "joshua1.board.mine.v1";       // { [board]: { name, rank, total, best } }
+const BOARD_PENDING_KEY = "joshua1.board.pending.v1"; // { [board]: the quickest unsent post }
+const KEEP_DAILIES = 3;                                // dailies remembered per map
+
+export function boardFor(race) {
+  if (!race) return "";
+  return race.daily ? "d" + race.day : "r" + race.id;
+}
+// Everyone starts as PLAYER1, so a board under that name would be everyone's.
+export function isDefaultName(name) { return (sanitizeName(name) || DEFAULT_NAME) === DEFAULT_NAME; }
+
+const count = (v) => Math.max(0, Math.floor(Number(v) || 0));
+function readMap(key) {
+  try {
+    const j = JSON.parse(localStorage.getItem(key) || "null");
+    return j && typeof j === "object" && !Array.isArray(j) ? j : {};
+  } catch { return {}; }
+}
+// Written back with only the newest few dailies (the career boards all stay).
+function writeMap(key, m) {
+  const days = Object.keys(m).filter((k) => k[0] === "d").sort();
+  for (const k of days.slice(0, Math.max(0, days.length - KEEP_DAILIES))) delete m[k];
+  try { localStorage.setItem(key, JSON.stringify(m)); } catch {}
+}
+// Rows from the server or a cache: only well-formed ones get through.
+function cleanEntries(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter((e) => e && typeof e.name === "string" && Number(e.time) > 0).slice(0, 50).map((e, i) => ({
+    rank: count(e.rank) || i + 1,
+    name: sanitizeName(e.name) || "AAA",
+    time: Number(e.time),
+    car: typeof e.car === "string" ? e.car : "",
+  }));
+}
+
+// The copy of `board` this phone saw last, or null.
+export function cachedBoard(board) {
+  const c = readMap(BOARD_CACHE_KEY)[board];
+  return c ? { entries: cleanEntries(c.entries), total: count(c.total) } : null;
+}
+function cacheBoard(board, entries, total) {
+  const m = readMap(BOARD_CACHE_KEY);
+  m[board] = { entries, total, ts: Date.now() };
+  writeMap(BOARD_CACHE_KEY, m);
+}
+
+// Where your best stood on `board` the last time you posted there, under the
+// name you're using now: { rank, total, best } or null.
+export function myStanding(board, name) {
+  const s = readMap(BOARD_MINE_KEY)[board];
+  if (!s || s.name !== sanitizeName(name)) return null;
+  const rank = count(s.rank), total = count(s.total), best = Number(s.best);
+  return rank > 0 && total >= rank && best > 0 ? { rank, total, best } : null;
+}
+function rememberStanding(board, name, json) {
+  const rank = count(json.rank), total = count(json.total), best = Number(json.best);
+  if (!(rank > 0 && best > 0)) return;
+  const m = readMap(BOARD_MINE_KEY);
+  m[board] = { name, rank, total, best };
+  writeMap(BOARD_MINE_KEY, m);
+}
+
+// A post that couldn't be sent waits here, the quickest per board.
+function keepPending(payload) {
+  const m = readMap(BOARD_PENDING_KEY), old = m[payload.board];
+  if (old && old.name === payload.name && Number(old.time) <= payload.time) return;
+  m[payload.board] = payload;
+  writeMap(BOARD_PENDING_KEY, m);
+}
+function dropPending(payload) {
+  const m = readMap(BOARD_PENDING_KEY), old = m[payload.board];
+  if (!old || old.name !== payload.name || Number(old.time) < payload.time) return;
+  delete m[payload.board];
+  writeMap(BOARD_PENDING_KEY, m);
+}
+
+// Read a board. Offline, the copy this phone saw last (offline: true).
+export async function fetchBoard(board) {
+  const last = cachedBoard(board) || { entries: [], total: 0 };
+  try {
+    const { ok, status, json } = await request("GET", null, "?board=" + encodeURIComponent(board));
+    if (ok && Array.isArray(json.entries)) {
+      const entries = cleanEntries(json.entries), total = count(json.total);
+      cacheBoard(board, entries, total);
+      return { entries, total, offline: false };
+    }
+    if (status === 503) return { ...last, unconfigured: true };
+    return { ...last, offline: true };
+  } catch {
+    return { ...last, offline: true };
+  }
+}
+
+// Post a finished race: { board, name, time (s), car }. Returns
+//   { ok: true, rank, total, best, pb, entries } when the board took it,
+//   { ok: false, offline: true } when it couldn't be reached (the time waits
+//     on the phone and goes up with flushPendingTimes on the next load),
+//   { ok: false } when the board refused it (it never would take it).
+export async function submitTime(run) {
+  const payload = {
+    board: String(run.board || ""),
+    name: sanitizeName(run.name) || "AAA",
+    // Whole milliseconds, rounded DOWN like the race clock, so the board and
+    // the results always show the same hundredths.
+    time: Math.floor(Number(run.time) * 1000) / 1000,
+    car: String(run.car || ""),
+  };
+  try {
+    const { ok, status, json } = await request("POST", payload);
+    if (ok && Array.isArray(json.entries)) {
+      const entries = cleanEntries(json.entries), total = count(json.total);
+      cacheBoard(payload.board, entries, total);
+      rememberStanding(payload.board, payload.name, json);
+      dropPending(payload);
+      return { ok: true, rank: count(json.rank) || null, total, best: Number(json.best) || payload.time, pb: !!json.pb, entries };
+    }
+    if (status === 400) return { ok: false };
+    if (status === 503) return { ok: false, unconfigured: true };
+    keepPending(payload);
+    return { ok: false, offline: true };
+  } catch {
+    keepPending(payload);
+    return { ok: false, offline: true };
+  }
+}
+
+// Send whatever an offline race left waiting. A board that refuses a time
+// (a daily long gone, say) drops it; one that can't be reached keeps it.
+export async function flushPendingTimes() {
+  const waiting = readMap(BOARD_PENDING_KEY);
+  for (const board of Object.keys(waiting)) {
+    const p = waiting[board];
+    if (!p || typeof p !== "object" || p.board !== board || typeof p.name !== "string" || !(Number(p.time) > 0)) {
+      const m = readMap(BOARD_PENDING_KEY); delete m[board]; writeMap(BOARD_PENDING_KEY, m);
+      continue;
+    }
+    try {
+      const { ok, status, json } = await request("POST", p);
+      if (ok && Array.isArray(json.entries)) {
+        cacheBoard(board, cleanEntries(json.entries), count(json.total));
+        rememberStanding(board, p.name, json);
+      }
+      if (ok || status === 400 || status === 503) dropPending(p);
+    } catch { /* still offline: it waits */ }
+  }
 }

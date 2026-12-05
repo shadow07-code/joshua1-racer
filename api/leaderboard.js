@@ -1,5 +1,11 @@
 // Global leaderboard API — Vercel serverless function (Node, zero deps).
 //
+// THE RACING GAME'S TIME BOARDS (see "PER-RACE TIME BOARDS" below):
+// GET  /api/leaderboard?board=r1  → { board, entries: [{ rank, name, time, car }], total }
+// POST /api/leaderboard  { board, name, time, car }
+//                                 → { ok, board, entries, total, rank, best, pb }
+//
+// The endless game's score board (v3), still answered for old clients:
 // GET  /api/leaderboard           → { entries: [{ rank, name, score, time, passed, topSpeed }] }
 // POST /api/leaderboard  {body}   → submit a run, returns the refreshed top 20
 //
@@ -34,6 +40,126 @@ const NAME_MAX = 12;
 
 const RL_MAX = 30;                        // max writes per IP per window
 const RL_WINDOW_SEC = 60;
+
+// ── PER-RACE TIME BOARDS ─────────────────────────────────────────────────────
+// One board per career race ("r1".."r8") and one per day for the DAILY race
+// ("d2026-12-02", by the UTC calendar like the game's daily). Each is a sorted
+// set of every name's BEST time in milliseconds, lower first: ZADD ... LT only
+// ever lowers a stored time. A hash beside it holds the car that set each best.
+// A daily's board expires DAILY_KEEP_SEC after its last write.
+const RACE_KEY = "joshua1:race:v1:";               // + board id (+ ":meta")
+const CAREER_LENGTHS = {                           // metres, in step with src/career.js
+  r1: 11800, r2: 12000, r3: 12200, r4: 12400, r5: 12600, r6: 12800, r7: 13000, r8: 13500,
+};
+const DAILY_MIN_LENGTH = 11800;                    // the shortest a daily can be (src/dailyrace.js)
+// Flat out under a full blast is ~80 m/s, and nobody holds that for a race:
+// a time quicker than the length at this speed can't have been driven.
+const FASTEST_MPS = 85;
+const MAX_TIME_S = 3600;
+const DAILY_KEEP_SEC = 40 * 86400;
+const DAY_MS = 86400000;
+
+// A board id, checked: { id, length, daily } or null. A POST may only write
+// to today's daily (a day either side, for clocks and a race that started
+// just before midnight UTC); any well-formed day can be read.
+function boardInfo(raw, writing) {
+  const id = String(raw == null ? "" : raw);
+  if (Object.prototype.hasOwnProperty.call(CAREER_LENGTHS, id)) return { id, length: CAREER_LENGTHS[id], daily: false };
+  const m = /^d(\d{4}-\d{2}-\d{2})$/.exec(id);
+  if (!m) return null;
+  const day = Date.parse(m[1] + "T00:00:00Z");
+  if (!Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== m[1]) return null;
+  if (writing) {
+    const today = Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00Z");
+    if (Math.abs(day - today) > DAY_MS) return null;
+  }
+  return { id, length: DAILY_MIN_LENGTH, daily: true };
+}
+
+function sanitizeCar(raw) {
+  const s = String(raw == null ? "" : raw);
+  return /^[a-z0-9]{1,16}$/.test(s) ? s : "";
+}
+
+// The top TOP_N of a board, quickest first, and how many names are on it.
+async function readBoard(cfg, id) {
+  const key = RACE_KEY + id;
+  const [flat, total] = await pipeline(cfg, [
+    ["ZRANGE", key, "0", String(TOP_N - 1), "WITHSCORES"],
+    ["ZCARD", key],
+  ]);
+  const list = Array.isArray(flat) ? flat : [];
+  const names = [];
+  for (let i = 0; i < list.length; i += 2) names.push(list[i]);
+  let metas = [];
+  if (names.length) metas = (await redis(cfg, ["HMGET", key + ":meta", ...names])) || [];
+  const entries = names.map((name, i) => {
+    let meta = {};
+    if (metas[i]) { try { meta = JSON.parse(metas[i]) || {}; } catch {} }
+    return { rank: i + 1, name, time: toInt(list[i * 2 + 1]) / 1000, car: sanitizeCar(meta.car) };
+  });
+  return { entries, total: toInt(total) };
+}
+
+async function rateLimited(cfg, req) {
+  const rlKey = `joshua1:rl:${clientIp(req)}`;
+  const count = await redis(cfg, ["INCR", rlKey]);
+  if (count === 1) await redis(cfg, ["EXPIRE", rlKey, String(RL_WINDOW_SEC)]);
+  return count > RL_MAX;
+}
+
+// The query string, whether or not the platform parsed it already.
+function queryOf(req) {
+  if (req.query && typeof req.query === "object") return req.query;
+  try { return Object.fromEntries(new URL(req.url || "/", "http://x").searchParams); } catch { return {}; }
+}
+
+async function getBoard(cfg, req, res, rawId) {
+  const b = boardInfo(rawId, false);
+  if (!b) { res.status(400).json({ error: "unknown board" }); return; }
+  const { entries, total } = await readBoard(cfg, b.id);
+  // Never cached at the edge: a time you've just set must be on the board
+  // the moment you look.
+  res.setHeader("Cache-Control", "no-store");
+  res.status(200).json({ board: b.id, entries, total });
+}
+
+async function postTime(cfg, req, res, body) {
+  const b = boardInfo(body.board, true);
+  if (!b) { res.status(400).json({ error: "unknown board" }); return; }
+  const name = sanitizeName(body.name);
+  const time = Number(body.time);
+  if (!Number.isFinite(time) || time < b.length / FASTEST_MPS || time > MAX_TIME_S) {
+    res.status(400).json({ error: "implausible time" });
+    return;
+  }
+  if (await rateLimited(cfg, req)) { res.status(429).json({ error: "rate limited" }); return; }
+  const ms = Math.round(time * 1000);
+  const key = RACE_KEY + b.id, metaKey = key + ":meta";
+  const write = [["ZADD", key, "LT", String(ms), name]];
+  if (b.daily) write.push(["EXPIRE", key, String(DAILY_KEEP_SEC)]);
+  await pipeline(cfg, write);
+  const [rank0, total, stored] = await pipeline(cfg, [
+    ["ZRANK", key, name],
+    ["ZCARD", key],
+    ["ZSCORE", key, name],
+  ]);
+  // LT keeps the quicker time, so the stored one is this run's only when this
+  // run set (or tied) the name's best; only then does its car go beside it.
+  const best = stored == null ? NaN : Number(stored);
+  const pb = Number.isFinite(best) && ms <= best;
+  if (pb) {
+    const meta = [["HSET", metaKey, name, JSON.stringify({ car: sanitizeCar(body.car), ts: Date.now() })]];
+    if (b.daily) meta.push(["EXPIRE", metaKey, String(DAILY_KEEP_SEC)]);
+    await pipeline(cfg, meta);
+  }
+  const top = await readBoard(cfg, b.id);
+  res.status(200).json({
+    ok: true, board: b.id, entries: top.entries, total: toInt(total),
+    rank: rank0 == null ? null : toInt(rank0) + 1,
+    best: Number.isFinite(best) ? best / 1000 : null, pb,
+  });
+}
 
 function getRedisConfig() {
   const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
@@ -151,6 +277,8 @@ module.exports = async function handler(req, res) {
 
   try {
     if (req.method === "GET") {
+      const q = queryOf(req);
+      if (q.board != null) { await getBoard(cfg, req, res, q.board); return; }
       const entries = await readTop(cfg);
       const champion = await readChampion(cfg);
       res.setHeader("Cache-Control", "s-maxage=10, stale-while-revalidate=30");
@@ -163,6 +291,7 @@ module.exports = async function handler(req, res) {
       let body = req.body;
       if (typeof body === "string") { try { body = JSON.parse(body); } catch { body = {}; } }
       body = body || {};
+      if (body.board != null) { await postTime(cfg, req, res, body); return; }
 
       const name = sanitizeName(body.name);
       const score = toInt(body.score);

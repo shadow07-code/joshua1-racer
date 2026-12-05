@@ -9,6 +9,7 @@
 // wipe a long streak. It pays nothing but the streak and a line to share:
 // never speed, lives or score, and nothing the career needs.
 import { RACES } from "./career.js";
+import { hashSeed, seededRandom } from "./seed.js";
 
 const KEY = "joshua1.raceDaily.v1";
 const ZONES = ["CITY", "TUNNEL", "COAST", "BRIDGE"];          // the biome order (career.js)
@@ -27,28 +28,16 @@ export function dayLabel(day) {
 function daysBetween(a, b) {
   return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
 }
-// FNV-1a, then mulberry32: a small, well-mixed generator seeded by the date.
-function hash(str) {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
-  return h >>> 0;
-}
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+// The road itself is the same for everyone too: `day`'s traffic rows and
+// ramps each roll their own seeded stream (seed.js), so one part can't shift
+// another. Different every day, and for every part.
+export function roadRandom(day, part) { return seededRandom(hashSeed("joshua1-daily-" + part + "-" + day)); }
 
 // Today's race. Its field sits somewhere between the career's races 2 and 6
 // (a fair fight for a mid-ladder driver, a stiff one for a newcomer); the
 // livery shift picks who you face, so the five rivals change day to day.
 export function dailyRace(day = dayKey()) {
-  const r = rng(hash("joshua1-daily-" + day));
+  const r = seededRandom(hashSeed("joshua1-daily-" + day));
   const lo = RACES[1], hi = RACES[5];
   const f = r();
   const mix = (a, b) => a + (b - a) * f;
@@ -147,13 +136,14 @@ export function recordDaily(place, time, day = dayKey()) {
   return out;
 }
 
-// The line a player shares: the day, the race, the place, the time and the
-// streak, and where to play it.
-export function shareLine({ day, name, place, time, streak }) {
+// The line a player shares: the day, the race, the place, the time, the world
+// rank (once the board has answered) and the streak, and where to play it.
+export function shareLine({ day, name, place, time, streak, rank = 0, total = 0 }) {
   const p = place === 1 ? "1ST" : place === 2 ? "2ND" : place === 3 ? "3RD" : place + "TH";
   const m = Math.floor(time / 60), s = time - m * 60;
   const clock = m + ":" + (s < 10 ? "0" : "") + s.toFixed(2);
   return "JOSHUA 1 RACER - DAILY " + dayLabel(day) + " - " + name + "\n"
-    + p + " " + clock + (streak > 1 ? " - STREAK " + streak + " DAYS" : "") + "\n"
+    + p + " " + clock + (rank > 0 ? " - WORLD #" + rank + " OF " + total : "")
+    + (streak > 1 ? " - STREAK " + streak + " DAYS" : "") + "\n"
     + "joshua1-racer.vercel.app";
 }

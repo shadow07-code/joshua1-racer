@@ -1,11 +1,11 @@
 // DOM wiring for the HTML overlays layered over the canvas: the title-screen
-// LEADERBOARD button, the pre-race name-entry panel, the leaderboard panel, and
-// the game-over action bar. main.js owns game state; this module just shows/hides
+// buttons, the name-entry panel, the RACES and GARAGE panels, the world boards
+// panel, and the results action bar. main.js owns game state; this module just shows/hides
 // the overlays and reports user intent back through callbacks.
 
 import { sanitizeName, getPlayerName } from "./leaderboard.js";
 import { W, H, PALETTE } from "./config.js";
-import { TITLE_BAND } from "./hud.js";
+import { TITLE_BAND, raceClock } from "./hud.js";
 
 let el = {};            // cached elements
 let cb = {};            // callbacks supplied by main.js
@@ -18,6 +18,7 @@ export function initUI(callbacks) {
     racesPanel: document.getElementById("races"),
     racesList: document.getElementById("races-list"),
     racesBack: document.getElementById("races-back"),
+    racesBoards: document.getElementById("races-boards"),
     goNext: document.getElementById("go-next"),
     btnName: document.getElementById("btn-name"),
     btnGarage: document.getElementById("btn-garage"),
@@ -35,6 +36,9 @@ export function initUI(callbacks) {
     lbList: document.getElementById("lb-list"),
     lbStatus: document.getElementById("lb-status"),
     lbBack: document.getElementById("lb-back"),
+    lbTitle: document.getElementById("lb-title"),
+    lbPrev: document.getElementById("lb-prev"),
+    lbNext: document.getElementById("lb-next"),
     goActions: document.getElementById("gameover-actions"),
     goAgain: document.getElementById("go-again"),
     goShare: document.getElementById("go-share"),
@@ -65,6 +69,13 @@ export function initUI(callbacks) {
     el.racesBack.addEventListener("click", (e) => {
       e.stopPropagation();
       cb.onRacesBack && cb.onRacesBack();
+    });
+  }
+  // ...and its BOARDS: the world boards, opened at the race lined up.
+  if (el.racesBoards) {
+    el.racesBoards.addEventListener("click", (e) => {
+      e.stopPropagation();
+      cb.onOpenBoards && cb.onOpenBoards();
     });
   }
 
@@ -106,14 +117,16 @@ export function initUI(callbacks) {
     el.nameInput.addEventListener("keyup", (e) => e.stopPropagation());
   }
 
-  // Leaderboard panel.
-  if (el.lbBack) el.lbBack.addEventListener("click", (e) => { e.stopPropagation(); cb.onLeaderboardBack && cb.onLeaderboardBack(); });
+  // World boards panel: flip through the boards, BACK to where it was opened.
+  if (el.lbBack) el.lbBack.addEventListener("click", (e) => { e.stopPropagation(); cb.onBoardBack && cb.onBoardBack(); });
+  if (el.lbPrev) el.lbPrev.addEventListener("click", (e) => { e.stopPropagation(); cb.onBoardStep && cb.onBoardStep(-1); });
+  if (el.lbNext) el.lbNext.addEventListener("click", (e) => { e.stopPropagation(); cb.onBoardStep && cb.onBoardStep(1); });
 
   // Game-over actions.
   if (el.goAgain) el.goAgain.addEventListener("click", (e) => { e.stopPropagation(); cb.onPlayAgain && cb.onPlayAgain(); });
   if (el.goNext) el.goNext.addEventListener("click", (e) => { e.stopPropagation(); cb.onNextRace && cb.onNextRace(); });
   if (el.goShare) el.goShare.addEventListener("click", (e) => { e.stopPropagation(); cb.onShareScore && cb.onShareScore(); });
-  if (el.goBoard) el.goBoard.addEventListener("click", (e) => { e.stopPropagation(); cb.onGameOverLeaderboard && cb.onGameOverLeaderboard(); });
+  if (el.goBoard) el.goBoard.addEventListener("click", (e) => { e.stopPropagation(); cb.onResultsBoard && cb.onResultsBoard(); });
   if (el.goExit) el.goExit.addEventListener("click", (e) => { e.stopPropagation(); cb.onExit && cb.onExit(); });
 
   // Pause menu.
@@ -354,45 +367,71 @@ export function renderRaces(data) {
 
 export function showPauseMenu(show) { toggle(el.pausePanel, show); }
 
-export function showLeaderboardPanel(show) { toggle(el.lbPanel, show); }
+export function showBoardPanel(show) { toggle(el.lbPanel, show); }
 
-// Render the board. data = { entries, offline, unconfigured }. Highlights the
-// row matching `playerName`.
-export function renderLeaderboard(data, playerName) {
+// One world board. data = { title, entries: [{ rank, name, time, color }],
+// total, loading, offline, unconfigured, me: { name, standing } | null }.
+// Your row is highlighted; when your best is below the top 20 it's added at
+// the foot with its rank (from your last post). me = null: you're still
+// PLAYER1, so the foot says how to get on the board.
+export function renderBoard(data) {
   if (!el.lbList) return;
-  const entries = (data && data.entries) || [];
-  const mine = sanitizeName(playerName || "");
+  const { title = "", entries = [], total = 0, loading = false, offline = false, unconfigured = false, me = null } = data || {};
+  if (el.lbTitle) el.lbTitle.textContent = title;
   el.lbList.innerHTML = "";
-
   if (el.lbStatus) {
-    if (data && data.unconfigured) el.lbStatus.textContent = "LEADERBOARD UNAVAILABLE";
-    else if (data && data.offline) el.lbStatus.textContent = "OFFLINE — SHOWING CACHED";
-    else if (!entries.length) el.lbStatus.textContent = "NO SCORES YET — BE THE FIRST!";
-    else el.lbStatus.textContent = "";
-    el.lbStatus.classList.toggle("show", !!el.lbStatus.textContent);
+    let s;
+    if (unconfigured) s = "BOARD UNAVAILABLE";
+    else if (offline) s = entries.length ? "OFFLINE — LAST SEEN" : "OFFLINE";
+    else if (!entries.length) s = loading ? "LOADING…" : "NO TIMES YET — BE THE FIRST!";
+    else s = total + (total === 1 ? " DRIVER" : " DRIVERS");
+    el.lbStatus.textContent = s;
+    el.lbStatus.classList.toggle("show", !!s);
   }
-
-  let highlighted = false;
+  const mine = me ? sanitizeName(me.name) : "";
+  let seen = false;
   for (const en of entries) {
-    const row = document.createElement("div");
-    row.className = "lb-row";
-    if (!highlighted && mine && en.name === mine) { row.classList.add("me"); highlighted = true; }
-
-    const rank = document.createElement("span");
-    rank.className = "lb-rank";
-    rank.textContent = String(en.rank).padStart(2, "0");
-
-    const name = document.createElement("span");
-    name.className = "lb-name";
-    name.textContent = en.name;
-
-    const score = document.createElement("span");
-    score.className = "lb-score";
-    score.textContent = String(en.score).padStart(6, "0");
-
-    row.appendChild(rank);
-    row.appendChild(name);
-    row.appendChild(score);
+    const row = boardRow(en.rank, en.name, en.time, en.color);
+    if (mine && !seen && en.name === mine) { row.classList.add("me"); seen = true; }
     el.lbList.appendChild(row);
   }
+  const st = me && me.standing;
+  if (mine && !seen && st && st.rank > entries.length) {
+    if (entries.length) {
+      const gap = document.createElement("div");
+      gap.className = "lb-gap";
+      gap.textContent = "···";
+      el.lbList.appendChild(gap);
+    }
+    const row = boardRow(st.rank, mine, st.best, null);
+    row.classList.add("me");
+    el.lbList.appendChild(row);
+  }
+  if (!me) {
+    const hint = document.createElement("div");
+    hint.className = "lb-hint";
+    hint.textContent = "SET A NAME (✎ NAME) TO JOIN THE BOARD";
+    el.lbList.appendChild(hint);
+  }
+}
+function boardRow(rank, name, time, color) {
+  const row = document.createElement("div");
+  row.className = "lb-row";
+  const r = document.createElement("span");
+  r.className = "lb-rank";
+  r.textContent = String(rank).padStart(2, "0");
+  const sw = document.createElement("span");
+  sw.className = "lb-swatch";
+  if (color) sw.style.background = color;
+  const n = document.createElement("span");
+  n.className = "lb-name";
+  n.textContent = name;
+  const tm = document.createElement("span");
+  tm.className = "lb-score";
+  tm.textContent = raceClock(time);
+  row.appendChild(r);
+  row.appendChild(sw);
+  row.appendChild(n);
+  row.appendChild(tm);
+  return row;
 }

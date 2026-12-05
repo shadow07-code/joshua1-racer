@@ -7,7 +7,7 @@
 // Near misses and riding a rival's slipstream fill the nitro bar; full, the
 // NITRO button fires the whole bar as one boost. Finishing high enough unlocks
 // the next race of the career (career.js).
-import { W, H, PHYS, SPAWN, RACE, PLAYER_Y } from "./config.js";
+import { W, H, PHYS, SPAWN, RACE, PLAYER_Y, PALETTE } from "./config.js";
 import { getCtx, clear, rect, SUN } from "./render.js";
 import { MAPS, MAP_LIST } from "./maps.js";
 import {
@@ -38,7 +38,7 @@ import {
   makeRacer, updateRacers, resolveBumps, draftFor, standings, projectedTime, drawRacers, drawRacerLights, TEMPERS,
 } from "./entities/racers.js";
 import { RACES, raceById, getCareer, selectRace, recordResult } from "./career.js";
-import { dailyRace, getDaily, recordDaily, shareLine } from "./dailyrace.js";
+import { dailyRace, getDaily, recordDaily, shareLine, roadRandom, dayLabel } from "./dailyrace.js";
 import { updateSmoke, drawSmoke } from "./entities/smoke.js";
 import { makeRampSystem, updateRamps, rampUnder, startJump, updateAir, drawRamps } from "./entities/ramps.js";
 import { makeCopsSystem, updateCops, drawCops, checkBarrelHit, blowUp, helisUp } from "./entities/cops.js";
@@ -54,8 +54,12 @@ import {
   initUI, setRacesButtonVisible, setSoundControlsVisible, setNameButtonVisible,
   setGarageButtonVisible, showGaragePanel, renderGarage, showRacesPanel, renderRaces,
   showNameEntry, showGameOverActions, setNextRaceVisible, setShareVisible, showPauseMenu,
+  showBoardPanel, renderBoard,
 } from "./ui.js";
-import { getPlayerName, setPlayerName, flushPending } from "./leaderboard.js";
+import {
+  getPlayerName, setPlayerName, flushPending,
+  boardFor, isDefaultName, submitTime, fetchBoard, cachedBoard, myStanding, flushPendingTimes,
+} from "./leaderboard.js";
 import { CARS, getSelectedId, setSelectedId, carSprite } from "./garage.js";
 
 const canvas = document.getElementById("game");
@@ -77,6 +81,7 @@ const STATES = {
   RACE: "RACE",
   GAME_OVER: "GAME_OVER",     // the race results screen
   PAUSED: "PAUSED",
+  BOARD: "BOARD",             // the world boards panel (over the results or the menu)
 };
 
 // First-run steering tutorial — shown once, then remembered.
@@ -109,6 +114,8 @@ const g = {
   dailyOn: false,        // the race on offer is today's DAILY (picked on the RACES panel)
   dailyInfo: null,       // today's daily: its race, your best, the streak (dailyrace.js)
   shareNote: 0,          // s left of the "COPIED!" note on the results
+  boardIdx: 0,           // the world board on show (boardList())
+  boardFrom: null,       // the screen the boards were opened from (BACK returns there)
   racers: [],            // the five AI rivals (entities/racers.js)
   order: [],             // the running order, you included (racers.js standings)
   place: 0,              // your place right now, 1..6
@@ -429,11 +436,17 @@ function newRaceSetup() {
   // it busier toward the line and breathe in surges and lulls).
   const tr = g.race.traffic;
   g.trafficGap0 = RACE.raceRowGap / (0.6 + 0.4 * tr);
-  g.traffic = makeTrafficSystem({ rowGapZ: g.trafficGap0 });
+  // THE DAILY'S ROAD is the same for everyone, so its board is a fair fight:
+  // its traffic rows and its ramps roll the day's own seeded streams, and the
+  // traffic's density and spacing follow the distance down the road
+  // (roadRhythm), not the clock. A career race rolls fresh every time.
+  const daily = !!g.race.daily;
+  g.traffic = makeTrafficSystem({ rowGapZ: g.trafficGap0, rand: daily ? roadRandom(g.race.day, "traffic") : null });
+  if (daily) g.traffic.rhythm = roadRhythm;
   g.traffic.keep = RACE.raceKeep[0] + RACE.raceKeep[1] * tr;
   g.traffic.nextRowZ = RACE.firstTrafficZ;              // a clean launch off the grid
   g.racers = makeField(g.race, g.map);
-  g.ramps = makeRampSystem();
+  g.ramps = makeRampSystem(daily ? roadRandom(g.race.day, "ramps") : null);
   g.cops = makeCopsSystem();
   g._heliSoundOn = false;
   g.order = standings([g.player, ...g.racers]);
@@ -478,6 +491,20 @@ function newRaceSetup() {
   g.hitStopCool = 0;
   g.perfectTimer = 0;
   g.heartTimer = 0;
+}
+
+// The daily's traffic rhythm, by DISTANCE: the career's rhythm (busier toward
+// the line, breathing in surges and lulls), with the wave laid along the road,
+// one surge and lull every RACE.densityWavePeriod seconds at top speed. Asked
+// for each row as it's laid (traffic.js spawnRow), so every driver meets the
+// same rows in the same places however fast they go.
+function roadRhythm(z) {
+  const prog = Math.min(1, Math.max(0, z / g.race.length));
+  const wave = Math.sin((z / (RACE.densityWavePeriod * PHYS.maxSpeed)) * Math.PI * 2);
+  return {
+    densityMul: RACE.raceDensityStart + (RACE.raceDensityEnd - RACE.raceDensityStart) * prog,
+    rowGapZ: g.trafficGap0 * (1 - RACE.densityWaveAmp * wave) / (1 + 0.25 * prog),
+  };
 }
 
 // The zone you're driving through: a change every RACE.biomeLenM, starting from
@@ -788,12 +815,89 @@ function endRace(dnf) {
     };
     if (res.unlockedNext) playFlourish();
   }
+  postToBoard(g.results);
   g.shareNote = 0;
   g.goTime = 0;        // guards the tap-to-retry so the final touch can't insta-restart
   // Drop any input queued during the race, or the tap the player was holding
   // would auto-retry the moment the guard expires.
   clearPresses();
   g.state = STATES.GAME_OVER;
+}
+
+// THE WORLD BOARD: a finished race goes up on its board (the career race, or
+// today's daily) under your name, and the results say where it put you once
+// the board answers. Never a DNF, and never under PLAYER1, the name everyone
+// starts with: the results ask for a name instead.
+function postToBoard(res) {
+  res.boardId = boardFor(g.race);
+  if (res.dnf || !res.boardId) return;
+  if (isDefaultName(g.playerName)) { res.board = { state: "noname" }; return; }
+  res.board = { state: "sending" };
+  submitTime({ board: res.boardId, name: g.playerName, time: res.time, car: getSelectedId() }).then((r) => {
+    if (r.ok) {
+      res.board = { state: "ok", rank: r.rank, total: r.total, pb: r.pb, record: r.rank === 1 && r.pb };
+      if (res.board.record && g.results === res && g.state === STATES.GAME_OVER) sfxComboTier(7);
+    } else res.board = { state: r.offline ? "offline" : "none" };
+  }, () => { res.board = { state: "offline" }; });
+}
+
+// ── World boards ── the top 20 on each race's board, flipped through with the
+// arrows: today's daily first, then the eight career races.
+function boardList() { return [boardFor(dailyRace()), ...RACES.map((r) => boardFor(r))]; }
+function boardTitle(id) {
+  if (id[0] === "d") { const day = id.slice(1); return "DAILY " + dayLabel(day) + " - " + dailyRace(day).name; }
+  const r = raceById(Number(id.slice(1)));
+  return "RACE " + r.id + " - " + r.name;
+}
+function swatchColor(carId) {
+  const car = CARS.find((c) => c.id === carId);
+  return car && car.swatch != null ? PALETTE[car.swatch] : null;
+}
+function showBoard(id, data, loading) {
+  renderBoard({
+    title: boardTitle(id),
+    entries: ((data && data.entries) || []).map((e) => ({ ...e, color: swatchColor(e.car) })),
+    total: data ? data.total : 0,
+    loading, offline: !!(data && data.offline), unconfigured: !!(data && data.unconfigured),
+    me: isDefaultName(g.playerName) ? null : { name: g.playerName, standing: myStanding(id, g.playerName) },
+  });
+}
+// Show the board on the list at g.boardIdx: this phone's last copy at once,
+// then the live one when it lands (unless you've flipped on by then).
+function loadBoard() {
+  const id = boardList()[g.boardIdx];
+  g.boardShown = id;
+  showBoard(id, cachedBoard(id), true);
+  fetchBoard(id).then((data) => { if (g.state === STATES.BOARD && g.boardShown === id) showBoard(id, data, false); });
+}
+function openBoard(id) {
+  ensureAudio();
+  sfxMenuSelect();
+  const list = boardList();
+  g.boardFrom = g.state;
+  g.boardIdx = Math.max(0, list.indexOf(id));
+  g.state = STATES.BOARD;
+  clearPresses();
+  loadBoard();
+}
+function stepBoard(d) {
+  const n = boardList().length;
+  g.boardIdx = (g.boardIdx + d + n) % n;
+  sfxMenuMove();
+  loadBoard();
+}
+function closeBoard() {
+  ensureAudio();
+  sfxMenuSelect();
+  g.state = g.boardFrom || STATES.TITLE;
+  g.boardFrom = null;
+  clearPresses();
+}
+function updateBoard() {
+  if (consumePress("ArrowLeft")) stepBoard(-1);
+  else if (consumePress("ArrowRight")) stepBoard(1);
+  else if (consumePress("Escape", "Enter", " ")) { closeBoard(); return; }
+  consumeAnyPress();
 }
 
 // ─── Updates ──────────────────────────────────────────────────────────────────
@@ -864,7 +968,9 @@ function shareDaily() {
   const r = g.results;
   if (!r || !r.daily || r.dnf) return;
   ensureAudio(); sfxMenuSelect();
-  const text = shareLine({ day: r.day, name: r.raceName, place: r.place, time: r.time, streak: r.streak });
+  const b = r.board && r.board.state === "ok" ? r.board : null;
+  const text = shareLine({ day: r.day, name: r.raceName, place: r.place, time: r.time, streak: r.streak,
+    rank: b ? b.rank : 0, total: b ? b.total : 0 });
   try {
     if (navigator.share) { navigator.share({ text }).catch(() => {}); return; }
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -966,10 +1072,13 @@ function updateRace(dt) {
   const racing = field.filter((c) => !c.out);       // a rival that's OUT is a wreck on the verge
   updateNitroHold(dt, input);
   // TRAFFIC RHYTHM: busier toward the line, breathing in surges and lulls.
-  const prog = Math.min(1, p.z / g.race.length);
-  g.traffic.densityMul = RACE.raceDensityStart + (RACE.raceDensityEnd - RACE.raceDensityStart) * prog;
-  const wave = Math.sin((g.raceTime / RACE.densityWavePeriod) * Math.PI * 2);
-  g.traffic.rowGapZ = g.trafficGap0 * (1 - RACE.densityWaveAmp * wave) / (1 + 0.25 * prog);
+  // (The daily's road sets its own as each row is laid: roadRhythm.)
+  if (!g.traffic.rhythm) {
+    const prog = Math.min(1, p.z / g.race.length);
+    g.traffic.densityMul = RACE.raceDensityStart + (RACE.raceDensityEnd - RACE.raceDensityStart) * prog;
+    const wave = Math.sin((g.raceTime / RACE.densityWavePeriod) * Math.PI * 2);
+    g.traffic.rowGapZ = g.trafficGap0 * (1 - RACE.densityWaveAmp * wave) / (1 + 0.25 * prog);
+  }
 
   // ── You ── tucked into a rival's slipstream, you go a little faster and the
   // nitro bar fills.
@@ -1242,15 +1351,20 @@ function syncOverlays() {
   if (g.state === STATES.GARAGE) refreshGarage();
   showRacesPanel(g.state === STATES.RACES);
   if (g.state === STATES.RACES) refreshRaces();
+  showBoardPanel(g.state === STATES.BOARD);
 }
 
 function render() {
   clear(ctx, 12);
   syncOverlays();
   syncNitroButton();
-  // The title screen also backs the name-entry, garage and races panels.
+  // The title screen also backs the name-entry, garage and races panels, and
+  // the boards when they were opened from the menu (over the results, the
+  // results stay behind them).
+  const boardOverResults = g.state === STATES.BOARD && g.boardFrom === STATES.GAME_OVER;
   if (g.state === STATES.TITLE || g.state === STATES.NAME_ENTRY
-      || g.state === STATES.GARAGE || g.state === STATES.RACES) {
+      || g.state === STATES.GARAGE || g.state === STATES.RACES
+      || (g.state === STATES.BOARD && !boardOverResults)) {
     const daily = g.dailyInfo || (g.dailyInfo = getDaily());
     drawTitleScreen(ctx, { name: g.playerName, career: g.career, races: RACES.length, daily,
       race: g.dailyOn ? daily.race : raceById(g.career.selected) });
@@ -1304,7 +1418,7 @@ function render() {
     if (g.state === STATES.PAUSED) drawPaused(ctx);
     return;
   }
-  if (g.state === STATES.GAME_OVER) {
+  if (g.state === STATES.GAME_OVER || boardOverResults) {
     drawRaceResults(ctx, g.results, g.shareNote > 0);
     return;
   }
@@ -1343,6 +1457,7 @@ function update(dt) {
     case STATES.RACE: updateRace(dt); break;
     case STATES.PAUSED: updatePaused(); break;
     case STATES.GAME_OVER: updateGameOver(dt); break;
+    case STATES.BOARD: updateBoard(); break;
   }
 }
 // Wire the HTML overlays to game state.
@@ -1368,6 +1483,10 @@ initUI({
     g.dailyOn = true; g.dailyInfo = getDaily(); g.state = STATES.TITLE;
   },
   onShareScore: () => shareDaily(),
+  onResultsBoard: () => openBoard((g.results && g.results.boardId) || boardFor(g.race)),
+  onOpenBoards: () => openBoard(boardFor(g.dailyOn ? dailyRace() : raceById(g.career.selected))),
+  onBoardStep: (d) => stepBoard(d),
+  onBoardBack: () => closeBoard(),
   onPlayAgain: () => playAgain(),
   onNextRace: () => nextRace(),
   onExit: () => { g.state = STATES.TITLE; },
@@ -1375,7 +1494,9 @@ initUI({
   onPauseRestart: () => { ensureAudio(); sfxMenuSelect(); beginCountdown(); },
   onPauseQuit: () => { stopMusic(); stopAllLoopingSfx(); g.state = STATES.TITLE; },
 });
-// Retry any leaderboard submission a previous (offline) endless run left behind.
+// Retry any leaderboard submission a previous (offline) endless run left behind,
+// and send any race time an offline finish left waiting for its board.
 flushPending();
+flushPendingTimes();
 
 requestAnimationFrame((t) => { lastT = t; requestAnimationFrame(frame); });

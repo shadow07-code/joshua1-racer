@@ -342,6 +342,10 @@ export const RACE = {
   // is unchanged; these only decide how a shave FEELS.
   shaveWhooshPx: 5,     // air-rush whoosh, brighter the closer it was
   shavePerfectPx: 2,    // paint-trading: PERFECT! pop + the (throttled) hit-stop
+  // THE FLINCH: a car you shave inside shaveWhooshPx taps its brakes (the brake
+  // lamps light) and twitches 1 px away from you (2 px on a PERFECT) for this
+  // long. Drawn only: its lane, hitbox and speed don't change.
+  flinchSeconds: 0.45,
   // After a crash the next couple of spawned rows are forced open, so the player
   // isn't dropped straight back into the pattern that just killed them.
   crashBreatherRows: 2,

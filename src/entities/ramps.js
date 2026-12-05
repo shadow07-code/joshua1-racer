@@ -21,9 +21,11 @@ function laneX(i, halfRoad) {
   return -halfRoad + w * (i + 0.5);
 }
 
-export function makeRampSystem() {
-  return { list: [], nextZ: RACE.rampFirstM };
+// rand: the daily's seeded stream (seed.js), or none for Math.random.
+export function makeRampSystem(rand = null) {
+  return { list: [], nextZ: RACE.rampFirstM, rand };
 }
+const roll = (sys) => (sys.rand ? sys.rand() : Math.random());
 
 // Nothing in the way where a ramp would sit (traffic within a car's length).
 function clearAt(traffic, x, z) {
@@ -41,14 +43,17 @@ export function updateRamps(sys, playerZ, traffic, map, raceLen) {
   const half = map.roadHalfWidth;
   while (sys.nextZ < playerZ + RACE.rampSpawnAheadM) {
     const z = sys.nextZ;
+    // Two rolls for every slot, used or not, so a seeded road (the daily) keeps
+    // every later ramp where it was whatever this one does.
+    const pick = roll(sys), step = roll(sys);
     if (z < raceLen - RACE.rampEndGapM) {
       const lanes = [0, 1, 2, 3, 4].filter((l) => clearAt(traffic, laneX(l, half), z));
       if (lanes.length) {
-        const lane = lanes[Math.floor(Math.random() * lanes.length)];
+        const lane = lanes[Math.floor(pick * lanes.length)];
         sys.list.push({ z, x: laneX(lane, half), lane, used: new WeakSet() });
       }
     }
-    sys.nextZ += RACE.rampEvery[0] + Math.random() * (RACE.rampEvery[1] - RACE.rampEvery[0]);
+    sys.nextZ += RACE.rampEvery[0] + step * (RACE.rampEvery[1] - RACE.rampEvery[0]);
   }
   sys.list = sys.list.filter((r) => r.z > playerZ - 40);
 }

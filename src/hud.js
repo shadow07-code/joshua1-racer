@@ -798,6 +798,20 @@ export function drawBumpSparks(ctx, prog, cx, cy) {
 // (null = DNF), time, newBest, unlockedNext, nextId, need, lastRace }. Drawn in
 // the upper part of the screen; the HTML action bar (RETRY / NEXT RACE / MENU)
 // sits under it.
+// The results' WORLD BOARD line (res.board, filled in by main.js as the post
+// to the race's board comes back): where this race put you. null = no line.
+function boardLine(b, flash) {
+  if (!b) return null;
+  if (b.state === "noname") return { text: "SET A NAME TO JOIN THE BOARD", idx: 9 };
+  if (b.state === "sending") return { text: "WORLD BOARD...", idx: 13 };
+  if (b.state === "offline") return { text: "OFFLINE - SENDS LATER", idx: 13 };
+  if (b.state === "ok" && b.rank) {
+    if (b.record) return { text: "WORLD RECORD!", idx: flash ? 5 : 17 };
+    return { text: "WORLD RANK " + b.rank + " OF " + b.total, idx: b.pb ? 17 : 1 };
+  }
+  return null;
+}
+
 export function drawRaceResults(ctx, res, copied = false) {
   const t = performance.now();
   const flash = Math.floor(t / 300) % 2 === 0;
@@ -809,7 +823,8 @@ export function drawRaceResults(ctx, res, copied = false) {
   }
   if (!res) return;
   const rowH = 9;
-  const totalH = 22 + 4 + 20 + 10 + 10 + rowH * res.rows.length + 6 + 12 + 10 + (res.daily ? 10 : 0);
+  const bl = boardLine(res.board, flash);
+  const totalH = 22 + 4 + 20 + 10 + 10 + (bl ? 10 : 0) + rowH * res.rows.length + 6 + 12 + 10 + (res.daily ? 10 : 0);
   let y = Math.max(4, ((H * 0.66 - totalH) / 2) | 0);
 
   // Banner — FINISHED in green, DNF in red.
@@ -828,6 +843,7 @@ export function drawRaceResults(ctx, res, copied = false) {
   if (!dnf) textCentered(ctx, "TIME " + raceClock(res.time) + (res.newBest ? "  BEST!" : ""), y, res.newBest && flash ? 17 : 1);
   else textCentered(ctx, "OUT OF LIVES", y, 6);
   y += 10;
+  if (bl) { textCentered(ctx, bl.text, y, bl.idx); y += 10; }
 
   // The finishing order.
   res.rows.forEach((r, i) => {

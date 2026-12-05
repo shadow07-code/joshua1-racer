@@ -31,7 +31,7 @@ const fresh = (settle = 0) => {
   }
 };
 const liveCar = () => g.traffic.list.find((c) => !c.smashed && !c.oncoming);
-const sections = (process.argv[2] || "0123456789abcd").split("");
+const sections = (process.argv[2] || "0123456789abcde").split("");
 
 // Isolate the road: no spawns, no wrong-way cars — only what a test places.
 let SKIN = null;
@@ -412,6 +412,73 @@ if (sections.includes("c")) {
   add("c15 its personal-best ghost works (masked copy of the SUV)", SP.ghostSprite(E).length === 15 && SP.ghostSprite(E) !== E);
   GA.setSelectedId("rosso");
   for (const [k, v] of keep) { if (v == null) H.LS.delete(k); else H.LS.set(k, v); }
+}
+
+// ═══ e. THE FLINCH — a car you shave taps its brakes and twitches away ═══════
+if (sections.includes("e")) {
+  const TR = await import("../src/entities/traffic.js");
+  const { MAPS } = await import("../src/maps.js");
+  fresh(8); quietRoad();
+  const EDGE = PHYS.carHalfWidth + (SKIN.w * SKIN.scale / 2) * 0.85 * 0.70;   // centre distance where hitboxes meet
+  const pass = (daylight, side = 1) => {
+    H.run(0.6);                                   // clear the hit-stop throttle
+    const c = { skin: SKIN, z: g.player.z + 3, x: g.player.x + side * (EDGE + daylight), laneIdx: 0, speed: 5, cruise: 5,
+      passed: false, nearMissed: false, driftVx: 0, pendingDriftVx: 0, signalT: 0, sigPhase: 0, closingVx: 0 };
+    c.x0 = c.x;
+    g.traffic.list.push(c);
+    let n = 0; while (!c.nearMissed && n++ < 120) H.tick();
+    return c;
+  };
+  const show = (c) => JSON.stringify({ t: c.flinchT, px: c.flinchPx, dir: c.flinchDir });
+  let c = pass(4, 1);
+  add("e1 a 4 px shave: the car flinches 1 px, away from you (to the right)", c.flinchT > 0 && c.flinchPx === 1 && c.flinchDir === 1, show(c));
+  H.run(RACE.flinchSeconds + 0.05);
+  add("e2 the flinch is over after RACE.flinchSeconds, and never moved the car itself", c.flinchT === 0 && c.x === c.x0, show(c) + " x " + c.x + " vs " + c.x0);
+  c = pass(4, -1);
+  add("e3 ...to the left when it passed on your left", c.flinchT > 0 && c.flinchDir === -1, show(c));
+  c = pass(1, 1);
+  add("e4 a PERFECT (1 px) flinches 2 px", c.flinchT > 0 && c.flinchPx === 2, show(c));
+  c = pass(8, 1);
+  add("e5 a quiet near miss (8 px) doesn't flinch", !(c.flinchT > 0), show(c));
+  // Drawn: a recording canvas, one car at a known point of its flinch.
+  const rec = () => {
+    const L = [];
+    const base = { globalAlpha: 1, set fillStyle(v) { this.c = v; }, get fillStyle() { return this.c; },
+      fillRect(x, y, w, h) { L.push({ x, y, w, h, c: this.c }); },
+      drawImage(i, x, y, w, h) { L.push({ x, y, w, h, c: "IMG" }); } };
+    return { L, ctx: new Proxy(base, { get: (o, k) => (k in o ? o[k] : () => {}) }) };
+  };
+  const car = (extra) => Object.assign({ skin: SKIN, z: 140, x: 10, laneIdx: 3, speed: 15, cruise: 15, passed: true,
+    nearMissed: true, driftVx: 0, pendingDriftVx: 0, signalT: 0, sigPhase: 0, closingVx: 0 }, extra);
+  const draw = (cc) => { const r = rec(); TR.drawTraffic(r.ctx, { list: [cc] }, MAPS.city, 100, 0); return r.L; };
+  const RED = PALETTE[6];
+  const lamps = (L) => L.filter((q) => q.c === RED && q.w === 2 && q.h === 2);
+  const carX = (L) => (L.filter((q) => q.c === "IMG").pop() || {}).x;   // the car (its shadow is drawn first)
+  const peak = RACE.flinchSeconds * 0.8;                                   // the end of the jolt out: full twitch
+  const still = draw(car({}));
+  const hard = draw(car({ flinchT: peak, flinchDir: 1, flinchPx: 2 }));
+  const soft = draw(car({ flinchT: peak, flinchDir: -1, flinchPx: 1 }));
+  const over = draw(car({ flinchT: 0, flinchDir: 1, flinchPx: 2 }));
+  add("e6 at cruise and not flinching: no brake lamps", lamps(still).length === 0, lamps(still).length);
+  add("e7 flinching: both brake lamps light, on the car's tail", lamps(hard).length === 2, lamps(hard).length);
+  add("e8 the twitch at its peak: 2 px away (a PERFECT)", carX(hard) - carX(still) === 2, `${carX(hard)} vs ${carX(still)}`);
+  add("e9 ...1 px the other way for a whoosh on the left", carX(soft) - carX(still) === -1, `${carX(soft)} vs ${carX(still)}`);
+  add("e10 the lamps move with the car", lamps(hard)[0] && lamps(still).length === 0 && lamps(hard)[0].x - Math.round(carX(hard)) === 1, JSON.stringify(lamps(hard)[0]));
+  add("e11 over: lamps out and the car back where it was", lamps(over).length === 0 && carX(over) === carX(still));
+  // The shape: out fast, back slowly, the same either way. Sampled at points
+  // through the flinch (u = 0 the shave, 1 the end).
+  const offAt = (u, dir) => carX(draw(car({ flinchT: RACE.flinchSeconds * (1 - u), flinchDir: dir, flinchPx: 2 }))) - carX(still);
+  const us = [0.1, 0.2, 0.6, 0.75, 0.9];
+  const prof = us.map((u) => offAt(u, 1)), mirror = us.map((u) => -offAt(u, -1));
+  add("e12 a jolt out (full by a fifth of the way) and an easy return, mirrored on the left",
+    prof.join() === "1,2,1,1,0" && mirror.join() === prof.join(), `right ${prof} / left ${mirror}`);
+  // Night: the tap punches through the dark in brake red, on the moved car.
+  const ns = { dark: 1, on: true, since: 5 };
+  const night = (cc) => { const r = rec(); TR.drawNightLights(r.ctx, { list: [cc] }, MAPS.city, 100, 0, ns); return r.L; };
+  const nHard = night(car({ flinchT: peak, flinchDir: 1, flinchPx: 2 })), nStill = night(car({}));
+  add("e13 at night a flinch shows brake red (tail orange otherwise)", lamps(nHard).length === 2 && lamps(nStill).length === 0
+    && nStill.filter((q) => q.c === PALETTE[9] && q.w === 2).length === 2, `${lamps(nHard).length} / ${lamps(nStill).length}`);
+  add("e14 ...and those lamps sit 2 px over too", lamps(nHard)[0] && nStill[0] && lamps(nHard)[0].x - nStill[0].x === 2);
 }
 
 // ═══ report ══════════════════════════════════════════════════════════════════

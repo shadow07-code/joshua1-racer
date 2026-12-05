@@ -18,8 +18,11 @@ export const SIGNAL_IDX = 1;
 function skinHalfX(skin) { return skin.w * skin.scale / 2; }
 function skinHalfZ(skin) { return skin.h * skin.scale / 2; }
 
+// opts.rand: a seeded stream (seed.js) for the rows, or none for Math.random.
 export function makeTrafficSystem(opts = {}) {
   return {
+    rand: opts.rand || null,     // the daily's seeded stream (null = Math.random)
+    rhythm: null,                // (z) -> { densityMul, rowGapZ } for a seeded road (main.js)
     list: [],
     nextRowZ: 80,
     lastGapLane: 2,              // start with center lane open
@@ -36,6 +39,10 @@ export function makeTrafficSystem(opts = {}) {
   };
 }
 
+// Every roll that shapes a row goes through here: the daily's seeded stream
+// when there is one (the same road for everyone), Math.random otherwise.
+const roll = (sys) => (sys.rand ? sys.rand() : Math.random());
+
 function laneToX(laneIdx, halfRoad) {
   const laneW = (halfRoad * 2) / LANES;
   return -halfRoad + laneW * (laneIdx + 0.5);
@@ -43,8 +50,25 @@ function laneToX(laneIdx, halfRoad) {
 
 const smooth = (u) => u * u * (3 - 2 * u);   // smoothstep on 0..1
 
-function pickSkin() {
-  return TRAFFIC_SKINS[Math.floor(Math.random() * TRAFFIC_SKINS.length)];
+// THE FLINCH: a car you have just shaved reacts like a startled driver, with a
+// tap of the brakes (its brake lamps light) and a twitch of 1 px away from you,
+// 2 px on a PERFECT, eased back over RACE.flinchSeconds. Drawn only: its lane,
+// hitbox and speed are untouched, so it can't change a race.
+function flinch(c, dir, px) {
+  c.flinchT = RACE.flinchSeconds;
+  c.flinchDir = dir || 1;
+  c.flinchPx = px;
+}
+// The twitch in whole pixels: out fast (the first fifth), back slowly.
+function flinchDx(c) {
+  if (!(c.flinchT > 0)) return 0;
+  const u = 1 - c.flinchT / RACE.flinchSeconds;
+  const env = u < 0.2 ? u / 0.2 : (1 - u) / 0.8;
+  return c.flinchDir * Math.round(c.flinchPx * env);
+}
+
+function pickSkin(sys) {
+  return TRAFFIC_SKINS[Math.floor(roll(sys) * TRAFFIC_SKINS.length)];
 }
 
 // PATTERN DIRECTOR — instead of memoryless rows, traffic comes in short PHRASES
@@ -58,36 +82,40 @@ function pickPhrase(sys) {
   // The opening (traffic placed before GO) only ever weaves: no squeeze, no
   // juke, no gauntlet while the player is still finding their feet.
   if (sys.opening) {
-    const r = Math.random();
+    const r = roll(sys);
     if (r < 0.2) return { type: "breather", left: 1, dir: 1 };
-    if (r < 0.55) return { type: "sweep", left: 2 + (Math.random() * 2 | 0), dir: Math.random() < 0.5 ? -1 : 1 };
-    return { type: "slalom", left: 3 + (Math.random() * 2 | 0), dir: 1 };
+    if (r < 0.55) return { type: "sweep", left: 2 + (roll(sys) * 2 | 0), dir: roll(sys) < 0.5 ? -1 : 1 };
+    return { type: "slalom", left: 3 + (roll(sys) * 2 | 0), dir: 1 };
   }
   const dm = sys.densityMul || 1;
   const last = sys.phrase ? sys.phrase.type : "breather";
   // A gauntlet or a squeeze ("the drop") always resolves to air — a short
   // breather right after, so the pressure has somewhere to release.
   if (last === "gauntlet" || last === "closing") {
-    return { type: "breather", left: 1 + (Math.random() < 0.5 ? 1 : 0), dir: 1 };
+    return { type: "breather", left: 1 + (roll(sys) < 0.5 ? 1 : 0), dir: 1 };
   }
   const wG = Math.min(0.32, 0.08 + (dm - 1) * 0.5);   // gauntlets heat up with density
   const wC = RACE.closingRowChance;                   // the one-row squeeze
   // NOTE: these thresholds are CUMULATIVE — inserting or removing a phrase means
   // adjusting every line after it, or the later phrases silently starve.
-  const r = Math.random();
-  if (r < 0.04)                  return { type: "tough",    left: 1, dir: Math.random() < 0.5 ? -2 : 2 };
+  const r = roll(sys);
+  if (r < 0.04)                  return { type: "tough",    left: 1, dir: roll(sys) < 0.5 ? -2 : 2 };
   // CLOSING: a single row where the flankers pinch the gap shut as you arrive —
   // commit early or bail to the escape lane. Always followed by a breather.
   if (r < 0.04 + wC)             return { type: "closing",  left: 1, dir: 1 };
-  if (r < 0.04 + wC + wG)        return { type: "gauntlet", left: 3 + (Math.random() * 3 | 0), dir: 1 };
-  if (r < 0.20 + wC + wG)        return { type: "breather", left: 1 + (Math.random() < 0.4 ? 1 : 0), dir: 1 };
-  if (r < 0.46 + wC + wG)        return { type: "sweep",    left: 3 + (Math.random() * 3 | 0), dir: Math.random() < 0.5 ? -1 : 1 };
-  return { type: "slalom", left: 4 + (Math.random() * 4 | 0), dir: 1 };
+  if (r < 0.04 + wC + wG)        return { type: "gauntlet", left: 3 + (roll(sys) * 3 | 0), dir: 1 };
+  if (r < 0.20 + wC + wG)        return { type: "breather", left: 1 + (roll(sys) < 0.4 ? 1 : 0), dir: 1 };
+  if (r < 0.46 + wC + wG)        return { type: "sweep",    left: 3 + (roll(sys) * 3 | 0), dir: roll(sys) < 0.5 ? -1 : 1 };
+  return { type: "slalom", left: 4 + (roll(sys) * 4 | 0), dir: 1 };
 }
 
 // Generate one row of cars at sys.nextRowZ, leaving a gap lane (plus a flowing
 // corridor) the player can thread, shaped by the current phrase.
 function spawnRow(sys, map) {
+  // A road with a RHYTHM (the daily) takes its density and spacing from where
+  // the row is, not from when you get there: the same rows in the same places
+  // for everyone, however fast they drive.
+  if (sys.rhythm && !sys.opening) Object.assign(sys, sys.rhythm(sys.nextRowZ));
   const wide = sys.rowsSpawned < 2;              // the first two rows: one car each
   let ph = sys.phrase;
   if (wide) ph = { type: "breather", left: 1, dir: 1 };          // gentle opening
@@ -134,7 +162,7 @@ function spawnRow(sys, map) {
     // Open road — one distant car so it reads as a real exhale, not an empty void.
     const far = [];
     for (let i = 0; i < LANES; i++) if (Math.abs(i - gap) >= 2) far.push(i);
-    lanesToFill = far.length ? [far[Math.floor(Math.random() * far.length)]] : [];
+    lanesToFill = far.length ? [far[Math.floor(roll(sys) * far.length)]] : [];
   } else {
     // SLALOM / SWEEP / TOUGH: wall off every lane EXCEPT the gap and the lane the
     // weave is flowing into, so the open corridor hugs and moves with the gap — the
@@ -150,7 +178,7 @@ function spawnRow(sys, map) {
   // probability `keep`. Dropping cars can only open the road, so the gap lane
   // and every corridor stay exactly as threadable as before. A breather keeps
   // its one car (an exhale, not an empty void).
-  if (sys.keep < 1 && ph.type !== "breather") lanesToFill = lanesToFill.filter(() => Math.random() < sys.keep);
+  if (sys.keep < 1 && ph.type !== "breather") lanesToFill = lanesToFill.filter(() => roll(sys) < sys.keep);
 
   // Wall cars hold their lane (clean, readable weave); only the lone breather car
   // is likely to drift. Gauntlet + closing flanks never take a RANDOM drift
@@ -159,17 +187,17 @@ function spawnRow(sys, map) {
   const gapX = laneToX(gap, map.roadHalfWidth);
 
   for (const lane of lanesToFill) {
-    const skin = pickSkin();
+    const skin = pickSkin(sys);
     const x = laneToX(lane, map.roadHalfWidth);
-    const jitter = (Math.random() - 0.5) * 4; // small z stagger inside a row
-    const speed = PHYS.cruiseSpeed * (skin.speedMul + (Math.random() * 0.08 - 0.02)) * (sys.opening ? SPAWN.openingPace : 1);
+    const jitter = (roll(sys) - 0.5) * 4; // small z stagger inside a row
+    const speed = PHYS.cruiseSpeed * (skin.speedMul + (roll(sys) * 0.08 - 0.02)) * (sys.opening ? SPAWN.openingPace : 1);
     // A lane change is decided AT SPAWN — no random mid-screen swerves. Some
     // cars change one lane left or right; the rest hold their lane. A changing
     // car SIGNALS like a real driver: its amber turn indicator blinks for a
     // short lead-in (signalT) before it moves, and keeps blinking until it has
     // settled in the new lane.
     // Thread-row flank cars never drift — keeps the split gap open + readable.
-    let drift = Math.random() < driftChance ? (Math.random() < 0.5 ? -1 : 1) : 0;
+    let drift = roll(sys) < driftChance ? (roll(sys) < 0.5 ? -1 : 1) : 0;
     // Keep the threadable GAP wide enough to drive through: a car sitting right
     // beside the open gap lane must never drift INTO it (that would pinch the
     // line). If its random drift points at the gap, zero it — it just holds its
@@ -192,9 +220,9 @@ function spawnRow(sys, map) {
       passed: false,
       nearMissed: false,
       driftVx: 0,                                      // engages after the lead-in
-      pendingDriftVx: drift * (6 + Math.random() * 5), // lane-change rate, px/s (sets its duration)
-      signalT: drift ? 0.7 + Math.random() * 0.8 : 0,  // blink-before-merge lead-in (s)
-      sigPhase: Math.random() * 560,                   // unsynced blinker phase (ms)
+      pendingDriftVx: drift * (6 + roll(sys) * 5),     // lane-change rate, px/s (sets its duration)
+      signalT: drift ? 0.7 + roll(sys) * 0.8 : 0,      // blink-before-merge lead-in (s)
+      sigPhase: roll(sys) * 560,                       // unsynced blinker phase (ms)
       // CLOSING flankers: hold station, then squeeze toward the gap once the
       // player is inside RACE.closingTriggerZ (see updateTraffic). Blinkers run
       // the whole time so the intent is telegraphed from a long way out.
@@ -207,7 +235,7 @@ function spawnRow(sys, map) {
   }
 
   // Advance to next row position with a small spacing jitter.
-  sys.nextRowZ += sys.rowGapZ + (Math.random() * 6 - 3);
+  sys.nextRowZ += sys.rowGapZ + (roll(sys) * 6 - 3);
   sys.rowsSpawned++;
 }
 
@@ -221,8 +249,8 @@ function spawnOncoming(sys, map, playerZ) {
   const cands = [];
   for (let l = 0; l < LANES; l++) if (Math.abs(l - sys.lastGapLane) >= 2) cands.push(l);
   if (!cands.length) return;                       // nowhere safe — skip this one
-  const lane = cands[Math.floor(Math.random() * cands.length)];
-  const skin = ONCOMING_SKINS[Math.floor(Math.random() * ONCOMING_SKINS.length)];
+  const lane = cands[Math.floor(roll(sys) * cands.length)];
+  const skin = ONCOMING_SKINS[Math.floor(roll(sys) * ONCOMING_SKINS.length)];
   sys.list.push({
     skin: oncomingSkin(skin),
     z: sys.nextOncomingZ,
@@ -236,11 +264,11 @@ function spawnOncoming(sys, map, playerZ) {
     driftVx: 0,
     pendingDriftVx: 0,
     signalT: 0,
-    sigPhase: Math.random() * 560,
+    sigPhase: roll(sys) * 560,
     closingVx: 0,
   });
   sys.nextOncomingZ += RACE.oncomingSpacingMin +
-    Math.random() * (RACE.oncomingSpacingMax - RACE.oncomingSpacingMin);
+    roll(sys) * (RACE.oncomingSpacingMax - RACE.oncomingSpacingMin);
 }
 
 // CRASH RECOVERY — the breather a crash asks for (main.js takeHit) only helps if
@@ -340,7 +368,7 @@ export function updateTraffic(sys, dt, playerZ, map, cbs, clearAheadDist = 0, al
   // ambushes the player the instant it unlocks.
   if (allowOncoming) {
     if (sys.nextOncomingZ == null) {
-      sys.nextOncomingZ = playerZ + 260 + Math.random() * 200;
+      sys.nextOncomingZ = playerZ + 260 + roll(sys) * 200;
     }
     while (sys.nextOncomingZ < ahead) {
       if (clearAheadDist > 0 && sys.nextOncomingZ < playerZ + clearAheadDist) {
@@ -373,6 +401,7 @@ export function updateTraffic(sys, dt, playerZ, map, cbs, clearAheadDist = 0, al
       continue;
     }
     c.z += c.speed * dt;
+    if (c.flinchT > 0) c.flinchT = Math.max(0, c.flinchT - dt);
 
     // CONTACT jolt (see knockCar) — eased out, never off the tarmac.
     if (c.knock) {
@@ -477,7 +506,9 @@ export function updateTraffic(sys, dt, playerZ, map, cbs, clearAheadDist = 0, al
           // Score precision keeps its old scale (centre distance over 18 px), so
           // the leaderboard stays comparable; `daylight` drives how it FEELS.
           const tightness = Math.max(0, Math.min(1, 1 - c.minDx / 18));
-          cbs?.onNearMiss?.(tightness, daylight, Math.sign(c.x - (cbs?.playerX ?? 0)));
+          const side = Math.sign(c.x - (cbs?.playerX ?? 0));
+          cbs?.onNearMiss?.(tightness, daylight, side);
+          if (daylight <= RACE.shaveWhooshPx) flinch(c, side, daylight <= RACE.shavePerfectPx ? 2 : 1);
         }
       }
     }
@@ -546,19 +577,20 @@ export function drawTraffic(ctx, sys, map, playerZ, playerX) {
     const p = project(map, playerZ, playerX, c);
     if (!p) continue;
     const hx = skinHalfX(c.skin), hz = skinHalfZ(c.skin);
+    const sx = p.sx + flinchDx(c);           // the car's screen x, with any flinch
     // Smashed cars lean into their skid; everyone else draws straight (lateral
     // intent is telegraphed by the turn-signal blinker below, not a lean).
     const spr = c.smashed && c.vx > 0 ? (c.skin.sprR || c.skin.spr)
               : c.smashed && c.vx < 0 ? (c.skin.sprL || c.skin.spr)
               : c.skin.spr;
     // Its own silhouette as a cast shadow (render.js SUN), then the car.
-    drawShadowNN(ctx, spr, p.sx - hx, p.sy - hz, c.skin.scale);
-    drawSpriteNN(ctx, spr, p.sx - hx, p.sy - hz, c.skin.scale);
+    drawShadowNN(ctx, spr, sx - hx, p.sy - hz, c.skin.scale);
+    drawSpriteNN(ctx, spr, sx - hx, p.sy - hz, c.skin.scale);
     // WRONG-WAY: twin headlights blazing at the camera + a blinking hazard bar,
     // so an approaching car is unmistakable long before it arrives. The sprite is
     // already flipped, so its lights lead — this just makes them glow.
     if (c.oncoming && !c.smashed) {
-      const sx0 = Math.round(p.sx - hx), sy0 = Math.round(p.sy + hz) - 2;
+      const sx0 = Math.round(sx - hx), sy0 = Math.round(p.sy + hz) - 2;
       rect(ctx, sx0 + 1, sy0, 2, 2, 1);                     // white headlights
       rect(ctx, sx0 + c.skin.w - 3, sy0, 2, 2, 1);
       if (Math.floor((tNow + (c.sigPhase || 0)) / 200) % 2 === 0) {
@@ -570,9 +602,10 @@ export function drawTraffic(ctx, sys, map, playerZ, playerX) {
     // shedding speed in your lane closes on YOU much faster than one at cruise,
     // and there was no way to see it coming. Now it lights up, day or night.
     // Bright red (6) rather than the taillight orange (9) the sprite already
-    // carries, so "braking" is a different colour from "tail lamp on".
-    if (!c.smashed && !c.oncoming && c.cruise != null && c.speed < c.cruise * 0.90) {
-      const bx = Math.round(p.sx - hx), by = Math.round(p.sy - hz) + c.skin.tailRow;
+    // carries, so "braking" is a different colour from "tail lamp on". A car
+    // flinching from a shave taps its brakes too.
+    if (!c.smashed && !c.oncoming && c.cruise != null && (c.speed < c.cruise * 0.90 || c.flinchT > 0)) {
+      const bx = Math.round(sx - hx), by = Math.round(p.sy - hz) + c.skin.tailRow;
       rect(ctx, bx + 1, by, 2, 2, 6);
       rect(ctx, bx + c.skin.w - 3, by, 2, 2, 6);
     }
@@ -589,7 +622,7 @@ export function drawTraffic(ctx, sys, map, playerZ, playerX) {
                 : c.signalT > 0 ? Math.sign(c.pendingDriftVx || 0)
                 : Math.sign(c.driftVx || 0);
       if (sig && Math.floor((tNow + (c.sigPhase || 0)) / 280) % 2 === 0) {
-        const sx0 = Math.round(p.sx - hx), sy0 = Math.round(p.sy - hz);
+        const sx0 = Math.round(sx - hx), sy0 = Math.round(p.sy - hz);
         rect(ctx, sx0 + (sig > 0 ? c.skin.w - 3 : 1), sy0 + c.skin.tailRow, 2, 2, SIGNAL_IDX);
       }
     }
@@ -618,12 +651,12 @@ export function drawNightLights(ctx, sys, map, playerZ, playerX, ns) {
     // Brake lights work whether or not the lamps are on — and they are drawn
     // here too, because this pass paints after the shade and would otherwise
     // leave the day-time brake lights (drawn before it) dimmed to nothing.
-    const braking = !c.oncoming && c.cruise != null && c.speed < c.cruise * 0.90;
+    const braking = !c.oncoming && c.cruise != null && (c.speed < c.cruise * 0.90 || c.flinchT > 0);
     if (!lit && !braking) continue;
     const p = project(map, playerZ, playerX, c);
     if (!p) continue;
     const hx = skinHalfX(c.skin), hz = skinHalfZ(c.skin);
-    const sx0 = Math.round(p.sx - hx);
+    const sx0 = Math.round(p.sx + flinchDx(c) - hx);
     if (c.oncoming) {
       // Wrong-way: full-beam headlights straight at the camera. Same anchor the
       // day-time pair uses in drawTraffic, so they sit on the sprite's lights.
