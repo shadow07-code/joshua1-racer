@@ -520,6 +520,12 @@
     /* The car that set the time: a small square in its livery. */
     .lb-swatch { width: 8px; height: 8px; border-radius: 2px; flex: none; background: transparent; }
     .lb-gap, .lb-hint { text-align: center; font-size: 11px; letter-spacing: 1px; color: var(--dmg-light); padding: 4px 0; }
+    /* The privacy policy, a quiet link under BACK (Play asks for one in the app). */
+    .lb-privacy {
+      align-self: center; margin-top: -6px; padding: 4px 12px;
+      font-size: 10px; letter-spacing: 1px; color: var(--dmg-light);
+      -webkit-tap-highlight-color: transparent;
+    }
     /* Board title between the arrows that flip boards. */
     .lb-head { display: flex; align-items: center; gap: 6px; }
     .lb-head .panel-title { flex: 1; font-size: 12px; letter-spacing: 1px; line-height: 1.3; }
@@ -781,6 +787,7 @@
       <div class="panel-row">
         <button id="lb-back" class="btn-go">BACK</button>
       </div>
+      <a id="lb-privacy" class="lb-privacy" href="/privacy" target="_blank" rel="noopener">PRIVACY</a>
     </div>
   </div>
 

@@ -5,6 +5,7 @@
 // the DAILY's seeded road: the same rows and ramps for every driver, however
 // they drive.
 import { createRequire } from "node:module";
+import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -602,6 +603,37 @@ const rowText = (row) => row.children.map((c) => c.textContent).join("|");
 
 // ═══ E. THE FONT ═════════════════════════════════════════════════════════════
 add("E1 nothing on the results fell back to the '?' glyph", MISSING_GLYPHS.size === 0, [...MISSING_GLYPHS].join(""));
+
+// ═══ F. THE PRIVACY POLICY ═══════════════════════════════════════════════════
+// Play wants a policy URL and a link inside the app, and the page must say what
+// the boards really keep: its numbers are read from the API, not retyped.
+{
+  const read = (rel) => { try { return readFileSync(path.join(ROOT, rel), "utf8"); } catch { return ""; } };
+  const html = read("index.html"), api = read("api/leaderboard.js");
+  const policy = read("privacy.html").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const panel = html.slice(html.indexOf('id="leaderboard"'), html.indexOf("<!-- Garage"));
+  const link = (panel.match(/<a\b[^>]*>/g) || []).find((a) => /href="\/privacy"/.test(a)) || "";
+  add("F1 the boards panel links the policy at /privacy, opened beside the game",
+    /target="_blank"/.test(link) && /rel="noopener"/.test(link), link || "no link in the panel");
+  const keepDays = Number((api.match(/DAILY_KEEP_SEC\s*=\s*(\d+)\s*\*\s*86400/) || [])[1]);
+  const rlSec = Number((api.match(/RL_WINDOW_SEC\s*=\s*(\d+)/) || [])[1]);
+  const facts = {
+    [`dailies kept ${keepDays} days`]: keepDays > 0 && policy.includes(`deleted automatically ${keepDays} days after its last entry`),
+    [`IP counted ${rlSec} seconds`]: rlSec > 0 && policy.includes(`per IP address for ${rlSec} seconds`),
+    "PLAYER1 never sent": policy.includes("Nothing is sent while your nickname is still PLAYER1"),
+    "unfinished never sent": policy.includes("a race you don't finish is never sent"),
+    "the car is named": policy.includes("which car you drove"),
+    "public contact": policy.includes("thekineticsilence@gmail.com"),
+  };
+  const wrong = Object.keys(facts).filter((k) => !facts[k]);
+  add("F2 the policy states what the boards keep, with the API's own numbers", policy.length > 0 && !wrong.length,
+    policy.length ? wrong.join(", ") : "privacy.html missing");
+  const ignored = read(".vercelignore").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  let clean = false; try { clean = JSON.parse(read("vercel.json")).cleanUrls === true; } catch {}
+  add("F3 /privacy is deployed: cleanUrls on, privacy.html not ignored",
+    clean && existsSync(path.join(ROOT, "privacy.html")) && !ignored.some((l) => /privacy|^\*\.html$/.test(l)),
+    `cleanUrls ${clean}, ignored ${ignored.filter((l) => /html|privacy/.test(l)).join(" ") || "-"}`);
+}
 
 console.log("");
 let ok = true;
