@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#0f380f" />
+  <meta name="theme-color" content="#07051A" />
   <meta name="description" content="Joshua 1 Racer — an 8-bit GameBoy-style top-down racer. Tap to play." />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -15,23 +15,28 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <title>Joshua 1 Racer</title>
   <style>
+    /* Neon night: the same colours the canvas title is painted in (config.js
+       PALETTE 27-43), so the HTML controls and the city behind them match. */
     :root {
-      --dmg-darkest: #0f380f;
-      --dmg-dark:    #306230;
-      --dmg-light:   #8bac0f;
-      --dmg-lightest:#9bbc0f;
+      --ink:   #07051A;   /* night indigo: page, canvas backdrop, text on neon */
+      --edge:  #2E2456;   /* dim neon edge: quiet borders, highlights */
+      --neon:  #00E5FF;   /* neon cyan: borders, primary buttons */
+      --hot:   #FF2A6D;   /* neon magenta: the install call to action */
+      --volt:  #B266FF;   /* neon violet: the sound settings */
+      --text:  #F2EEFF;   /* neon white */
+      --muted: #8E88BC;   /* lavender: quiet text */
     }
     * { box-sizing: border-box; }
     html, body {
       margin: 0; padding: 0; height: 100%;
-      background: var(--dmg-darkest);
+      background: var(--ink);
       overscroll-behavior: none;
       touch-action: none;
       -webkit-tap-highlight-color: transparent;
       -webkit-user-select: none;
       user-select: none;
       font-family: ui-monospace, "Courier New", monospace;
-      color: var(--dmg-lightest);
+      color: var(--text);
     }
     body {
       display: flex;
@@ -54,7 +59,7 @@
     canvas#game {
       image-rendering: pixelated;
       image-rendering: crisp-edges;
-      background: var(--dmg-darkest);
+      background: var(--ink);
       display: block;
       width: 100%;
       height: 100%;
@@ -90,9 +95,9 @@
       left: 50%;
       bottom: 12px;
       transform: translateX(-50%);
-      background: var(--dmg-darkest);
-      color: var(--dmg-lightest);
-      border: 2px solid var(--dmg-light);
+      background: var(--ink);
+      color: var(--text);
+      border: 2px solid var(--neon);
       padding: 8px 12px;
       font-size: 12px;
       line-height: 1.3;
@@ -105,9 +110,9 @@
     }
     #install-banner.show { display: flex; }
     #install-banner button {
-      background: var(--dmg-light);
-      color: var(--dmg-darkest);
-      border: 2px solid var(--dmg-lightest);
+      background: var(--neon);
+      color: var(--ink);
+      border: 2px solid var(--text);
       padding: 4px 8px;
       font: inherit;
       font-weight: bold;
@@ -116,8 +121,8 @@
     }
     #install-banner button.ghost {
       background: transparent;
-      color: var(--dmg-lightest);
-      border-color: var(--dmg-dark);
+      color: var(--text);
+      border-color: var(--edge);
     }
     #install-banner .msg { flex: 1; }
     /* Mute / pause — small translucent overlay in the top-right corner so it
@@ -132,9 +137,9 @@
       z-index: 9;
     }
     #toolbar button {
-      background: rgba(15, 56, 15, 0.78);
-      color: var(--dmg-lightest);
-      border: 2px solid var(--dmg-light);
+      background: rgba(16, 10, 40, 0.78);
+      color: var(--text);
+      border: 2px solid var(--neon);
       width: 38px;
       height: 34px;
       font: inherit;
@@ -143,9 +148,9 @@
       letter-spacing: 1px;
       border-radius: 5px;
     }
-    #toolbar button:active { background: rgba(139, 172, 15, 0.85); color: #0f380f; }
+    #toolbar button:active { background: rgba(0, 229, 255, 0.85); color: var(--ink); }
     /* Dimmed look when a channel is toggled OFF. */
-    #toolbar button.off { opacity: 0.4; border-color: var(--dmg-dark); }
+    #toolbar button.off { opacity: 0.4; border-color: var(--edge); }
     /* Enlarged, easy-to-tap toggles during gameplay; nudged below the score strip. */
     #toolbar.playing {
       top: calc(env(safe-area-inset-top) + 30px);
@@ -216,9 +221,9 @@
       justify-content: center;
       width: 52px;
       height: 46px;
-      background: rgba(15, 56, 15, 0.78);
-      color: var(--dmg-lightest);
-      border: 3px solid var(--dmg-light);
+      background: rgba(16, 10, 40, 0.78);
+      color: var(--text);
+      border: 3px solid var(--neon);
       border-radius: 7px;
       font: inherit;
       font-size: 24px;
@@ -227,7 +232,7 @@
       z-index: 9;
       -webkit-tap-highlight-color: transparent;
     }
-    #btn-pause:active { background: rgba(139, 172, 15, 0.85); color: #0f380f; }
+    #btn-pause:active { background: rgba(0, 229, 255, 0.85); color: var(--ink); }
     /* On-screen steering pads — big, translucent, bottom corners. */
     #steer-controls { position: fixed; inset: 0; display: none; z-index: 8; pointer-events: none; }
     #steer-controls.show { display: block; }
@@ -241,7 +246,7 @@
       pointer-events: auto;
       background: transparent;
       border: none;
-      color: rgba(155, 188, 15, 0.78);
+      color: rgba(0, 229, 255, 0.78);
       font-size: 58px;
       line-height: 1;
       font-weight: bold;
@@ -252,7 +257,7 @@
     }
     #btn-steer-left { left: 2%; }
     #btn-steer-right { right: 2%; }
-    #steer-controls button:active { color: #9bbc0f; transform: scale(0.9); }
+    #steer-controls button:active { color: var(--neon); transform: scale(0.9); }
     /* Permanent "install app" button — the main-menu install CTA. Shown only
        when the app ISN'T already installed (pwa.js removes it once installed),
        centred in the title control band. Bigger + filled bright-green so it
@@ -284,9 +289,9 @@
       align-items: center;
       justify-content: center;
       gap: 8px;
-      background: var(--dmg-light);
-      color: var(--dmg-darkest);
-      border: 3px solid var(--dmg-lightest);
+      background: var(--hot);
+      color: #fff;
+      border: 3px solid #FF9EC0;
       border-radius: 9px;
       padding: 15px 26px;
       font: inherit;
@@ -301,7 +306,7 @@
     }
     #btn-install.show { display: inline-flex; }
     #btn-install:active {
-      background: var(--dmg-lightest); color: #0f380f;
+      background: #FF6A98; color: #fff;
       transform: translateY(3px);
       box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5) !important;
       animation: none;
@@ -310,11 +315,11 @@
        only — no gameplay motion, so the high-speed comfort rule is untouched).
        The first layer keeps the chunky 3D drop; the second is the breathing glow. */
     @keyframes installGlow {
-      0%, 100% { box-shadow: 0 4px 0 rgba(0,0,0,0.5), 0 0 5px 1px rgba(155,188,15,0.45); }
-      50%      { box-shadow: 0 4px 0 rgba(0,0,0,0.5), 0 0 17px 6px rgba(155,188,15,0.95); }
+      0%, 100% { box-shadow: 0 4px 0 rgba(0,0,0,0.5), 0 0 5px 1px rgba(255,42,109,0.45); }
+      50%      { box-shadow: 0 4px 0 rgba(0,0,0,0.5), 0 0 17px 6px rgba(255,42,109,0.9); }
     }
     @media (prefers-reduced-motion: reduce) {
-      #btn-install, #splash-install { animation: none; box-shadow: 0 4px 0 rgba(0,0,0,0.5), 0 0 10px 3px rgba(155,188,15,0.7); }
+      #btn-install, #splash-install { animation: none; box-shadow: 0 4px 0 rgba(0,0,0,0.5), 0 0 10px 3px rgba(255,42,109,0.7); }
     }
 
     /* Title LEADERBOARD + CHANGE NAME buttons — stacked pills in the title
@@ -327,9 +332,9 @@
       align-items: center;
       justify-content: center;
       gap: 4px;
-      background: rgba(15, 56, 15, 0.85);
-      color: var(--dmg-lightest);
-      border: 2px solid var(--dmg-light);
+      background: rgba(16, 10, 40, 0.85);
+      color: var(--text);
+      border: 2px solid var(--neon);
       border-radius: 6px;
       padding: 11px 2px;
       font: inherit;
@@ -341,15 +346,15 @@
       cursor: pointer;
       -webkit-tap-highlight-color: transparent;
     }
-    .snd-cycle { display: inline-flex; }
+    .snd-cycle { display: inline-flex; border-color: var(--volt); }
     #btn-leaderboard.show, #btn-races.show, #btn-name.show, #btn-garage.show { display: inline-flex; }
     #btn-leaderboard:active, #btn-races:active, #btn-name:active, #btn-garage:active, .snd-cycle:active {
-      background: rgba(139, 172, 15, 0.9); color: #0f380f;
+      background: rgba(0, 229, 255, 0.9); color: var(--ink);
       transform: translateY(2px);
       box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
     }
     /* A muted cycle chip reads as "this is currently off". */
-    .snd-cycle.off { color: var(--dmg-dark); border-color: var(--dmg-dark); }
+    .snd-cycle.off { color: var(--muted); border-color: var(--edge); }
 
     /* Chunky arcade-cabinet shadow under every raised control — a single,
        static treatment that makes the whole UI read as physical buttons.
@@ -358,6 +363,12 @@
     #gameover-actions .btn-go, #gameover-actions .btn-ghost {
       box-shadow: 0 3px 0 rgba(0, 0, 0, 0.5);
     }
+    /* A faint neon halo round the menu's buttons (static: no pulse). */
+    #btn-leaderboard, #btn-races, #btn-name, #btn-garage {
+      box-shadow: 0 3px 0 rgba(0, 0, 0, 0.5), 0 0 9px rgba(0, 229, 255, 0.28);
+      text-shadow: 0 0 6px rgba(0, 229, 255, 0.55);
+    }
+    .snd-cycle { box-shadow: 0 3px 0 rgba(0, 0, 0, 0.5), 0 0 8px rgba(178, 102, 255, 0.22); }
     /* Races panel — the career ladder (reuses the garage row look). */
     .race-num {
       flex: none;
@@ -365,14 +376,14 @@
       text-align: center;
       font-size: 13px;
       font-weight: bold;
-      color: var(--dmg-lightest);
+      color: var(--text);
     }
     .garage-row.locked { opacity: 0.45; cursor: default; }
     #go-next { display: none; }
     #go-next.show { display: block; }
     #go-share { display: none; }
     #go-share.show { display: block; }
-    .daily-row { border-color: var(--dmg-light); }
+    .daily-row { border-color: var(--neon); }
 
     /* ── Garage panel — the car collection ───────────────────────────────── */
     .garage-list {
@@ -388,29 +399,29 @@
       align-items: center;
       gap: 9px;
       padding: 5px 7px;
-      border: 2px solid var(--dmg-dark);
+      border: 2px solid var(--edge);
       border-radius: 6px;
-      background: rgba(15, 56, 15, 0.55);
+      background: rgba(16, 10, 40, 0.55);
       cursor: pointer;
       -webkit-tap-highlight-color: transparent;
     }
     .garage-row canvas { image-rendering: pixelated; display: block; flex: none; }
-    .garage-row.equipped { border-color: var(--dmg-lightest); background: var(--dmg-dark); }
-    .garage-row:active { background: var(--dmg-dark); }
+    .garage-row.equipped { border-color: var(--neon); background: rgba(0, 229, 255, 0.12); }
+    .garage-row:active { background: var(--edge); }
     .car-name {
       flex: 1;
       font-size: 12px;
       font-weight: bold;
       letter-spacing: 1.5px;
-      color: var(--dmg-lightest);
+      color: var(--text);
     }
     .car-state {
       font-size: 11px;
       letter-spacing: 1px;
-      color: var(--dmg-light);
+      color: var(--muted);
       white-space: nowrap;
     }
-    .garage-row.equipped .car-state { color: var(--dmg-lightest); }
+    .garage-row.equipped .car-state { color: var(--text); }
     .btn-go:active, .btn-ghost:active {
       transform: translateY(2px);
       box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5) !important;
@@ -425,7 +436,7 @@
       justify-content: center;
       padding: 16px;
       z-index: 11;
-      background: rgba(15, 56, 15, 0.55);
+      background: rgba(7, 5, 26, 0.72);
     }
     .panel.show { display: flex; }
     .panel-box {
@@ -435,17 +446,19 @@
       display: flex;
       flex-direction: column;
       gap: 10px;
-      background: var(--dmg-darkest);
-      border: 3px solid var(--dmg-light);
+      background: var(--ink);
+      border: 2px solid var(--neon);
       border-radius: 8px;
       padding: 14px;
+      box-shadow: 0 0 18px rgba(0, 229, 255, 0.3), inset 0 0 14px rgba(0, 229, 255, 0.08);
     }
     .panel-title {
       text-align: center;
       font-size: 15px;
       font-weight: bold;
       letter-spacing: 2px;
-      color: var(--dmg-lightest);
+      color: var(--text);
+      text-shadow: 0 0 8px rgba(0, 229, 255, 0.6);
     }
     #name-input {
       width: 100%;
@@ -455,9 +468,9 @@
       font-size: 20px;
       letter-spacing: 4px;
       padding: 10px 8px;
-      background: #0a280a;
-      color: var(--dmg-lightest);
-      border: 2px solid var(--dmg-light);
+      background: #0B0820;
+      color: var(--text);
+      border: 2px solid var(--neon);
       border-radius: 6px;
       outline: none;
     }
@@ -474,17 +487,17 @@
       -webkit-tap-highlight-color: transparent;
     }
     .btn-go {
-      background: var(--dmg-light);
-      color: var(--dmg-darkest);
-      border: 2px solid var(--dmg-lightest);
+      background: var(--neon);
+      color: var(--ink);
+      border: 2px solid var(--text);
     }
-    .btn-go:active { background: var(--dmg-lightest); }
+    .btn-go:active { background: var(--text); }
     .btn-ghost {
       background: transparent;
-      color: var(--dmg-lightest);
-      border: 2px solid var(--dmg-dark);
+      color: var(--text);
+      border: 2px solid var(--edge);
     }
-    .btn-ghost:active { background: var(--dmg-dark); color: var(--dmg-darkest); }
+    .btn-ghost:active { background: var(--edge); color: var(--text); }
 
     /* Leaderboard list. */
     .lb-status {
@@ -492,7 +505,7 @@
       text-align: center;
       font-size: 11px;
       letter-spacing: 1px;
-      color: var(--dmg-light);
+      color: var(--muted);
     }
     .lb-status.show { display: block; }
     .lb-list {
@@ -510,20 +523,20 @@
       padding: 5px 6px;
       font-size: 12px;
       letter-spacing: 1px;
-      color: var(--dmg-lightest);
-      border-bottom: 1px solid rgba(139, 172, 15, 0.18);
+      color: var(--text);
+      border-bottom: 1px solid rgba(0, 229, 255, 0.18);
     }
-    .lb-row.me { background: var(--dmg-dark); border-radius: 4px; }
-    .lb-rank { color: var(--dmg-light); min-width: 20px; }
+    .lb-row.me { background: var(--edge); border-radius: 4px; }
+    .lb-rank { color: var(--neon); min-width: 20px; }
     .lb-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .lb-score { font-variant-numeric: tabular-nums; }
     /* The car that set the time: a small square in its livery. */
     .lb-swatch { width: 8px; height: 8px; border-radius: 2px; flex: none; background: transparent; }
-    .lb-gap, .lb-hint { text-align: center; font-size: 11px; letter-spacing: 1px; color: var(--dmg-light); padding: 4px 0; }
+    .lb-gap, .lb-hint { text-align: center; font-size: 11px; letter-spacing: 1px; color: var(--muted); padding: 4px 0; }
     /* The privacy policy, a quiet link under BACK (Play asks for one in the app). */
     .lb-privacy {
       align-self: center; margin-top: -6px; padding: 4px 12px;
-      font-size: 10px; letter-spacing: 1px; color: var(--dmg-light);
+      font-size: 10px; letter-spacing: 1px; color: var(--muted);
       -webkit-tap-highlight-color: transparent;
     }
     /* Board title between the arrows that flip boards. */
@@ -531,11 +544,11 @@
     .lb-head .panel-title { flex: 1; font-size: 12px; letter-spacing: 1px; line-height: 1.3; }
     .lb-arrow {
       flex: none; width: 36px; height: 36px;
-      font: inherit; font-size: 14px; color: var(--dmg-lightest);
-      background: transparent; border: 2px solid var(--dmg-dark); border-radius: 6px;
+      font: inherit; font-size: 14px; color: var(--text);
+      background: transparent; border: 2px solid var(--edge); border-radius: 6px;
       cursor: pointer; -webkit-tap-highlight-color: transparent;
     }
-    .lb-arrow:active { background: var(--dmg-dark); }
+    .lb-arrow:active { background: var(--edge); }
     /* One size for every board, so the arrows never move under your thumb as
        you flip between a full board and an empty one: the list takes what's
        left and scrolls. */
@@ -574,8 +587,8 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      background: rgba(15, 56, 15, 0.85);
-      border: 2px solid var(--dmg-light);
+      background: rgba(16, 10, 40, 0.85);
+      border: 2px solid var(--neon);
       border-radius: 6px;
       padding: 6px 10px;
     }
@@ -584,7 +597,7 @@
       font-size: 12px;
       font-weight: bold;
       letter-spacing: 1.5px;
-      color: var(--dmg-lightest);
+      color: var(--text);
       min-width: 50px;
     }
     .snd-opt {
@@ -597,17 +610,17 @@
       text-align: center;
       cursor: pointer;
       border-radius: 4px;
-      border: 2px solid var(--dmg-dark);
+      border: 2px solid var(--edge);
       background: transparent;
-      color: var(--dmg-light);
+      color: var(--muted);
       -webkit-tap-highlight-color: transparent;
     }
     .snd-opt.active {
-      border-color: var(--dmg-lightest);
-      background: var(--dmg-light);
-      color: var(--dmg-darkest);
+      border-color: var(--text);
+      background: var(--neon);
+      color: var(--ink);
     }
-    .snd-opt:active { background: var(--dmg-lightest); color: var(--dmg-darkest); }
+    .snd-opt:active { background: var(--text); color: var(--ink); }
 
     /* ── First-load INSTALL SPLASH ──────────────────────────────────────
        A full-screen gate shown once on a first browser visit (never when the
@@ -626,8 +639,8 @@
       padding: 24px;
       /* Darker behind the card, clearer at the very top (logo) and bottom (car). */
       background: linear-gradient(to bottom,
-        rgba(8, 28, 8, 0.32) 0%, rgba(8, 28, 8, 0.86) 34%,
-        rgba(8, 28, 8, 0.86) 66%, rgba(8, 28, 8, 0.32) 100%);
+        rgba(7, 5, 26, 0.32) 0%, rgba(7, 5, 26, 0.86) 34%,
+        rgba(7, 5, 26, 0.86) 66%, rgba(7, 5, 26, 0.32) 100%);
       -webkit-tap-highlight-color: transparent;
     }
     #install-splash.show { display: flex; }
@@ -638,8 +651,8 @@
       flex-direction: column;
       align-items: center;
       gap: 14px;
-      background: rgba(15, 56, 15, 0.94);
-      border: 3px solid var(--dmg-light);
+      background: rgba(16, 10, 40, 0.94);
+      border: 3px solid var(--neon);
       border-radius: 12px;
       padding: 22px 18px;
       box-shadow: 0 6px 0 rgba(0, 0, 0, 0.5);
@@ -648,22 +661,22 @@
       font-size: 18px;
       font-weight: bold;
       letter-spacing: 2px;
-      color: var(--dmg-lightest);
+      color: var(--text);
       text-align: center;
     }
     .splash-sub {
       font-size: 12px;
       letter-spacing: 1px;
       line-height: 1.45;
-      color: var(--dmg-light);
+      color: var(--muted);
       text-align: center;
     }
     /* The huge primary install CTA — glows (reuses the installGlow keyframes). */
     #splash-install {
       width: 100%;
-      background: var(--dmg-light);
-      color: var(--dmg-darkest);
-      border: 3px solid var(--dmg-lightest);
+      background: var(--hot);
+      color: #fff;
+      border: 3px solid #FF9EC0;
       border-radius: 10px;
       padding: 18px 20px;
       margin-top: 2px;
@@ -677,7 +690,7 @@
       -webkit-tap-highlight-color: transparent;
     }
     #splash-install:active {
-      background: var(--dmg-lightest);
+      background: #FF6A98;
       transform: translateY(3px);
       box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5) !important;
       animation: none;
@@ -686,7 +699,7 @@
     #splash-browser {
       background: none;
       border: none;
-      color: var(--dmg-light);
+      color: var(--muted);
       font: inherit;
       font-size: 12px;
       letter-spacing: 0.5px;
@@ -696,7 +709,7 @@
       padding: 4px 6px;
       -webkit-tap-highlight-color: transparent;
     }
-    #splash-browser:active { color: var(--dmg-lightest); opacity: 1; }
+    #splash-browser:active { color: var(--text); opacity: 1; }
   </style>
 </head>
 <body>

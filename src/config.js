@@ -29,6 +29,24 @@ export const PALETTE = [
   "#6488A0", // 24 muted blue gray (sedan)
   "#E0D8C0", // 25 cream (van / road shoulder dust)
   "#717171", // 26 asphalt wheel-path wear (a shade under the asphalt)
+  // ── Neon night (the cyberpunk menus and UI, 2026-12-11) ──
+  "#07051A", // 27 night indigo (title sky top)
+  "#100A28", // 28 deep indigo
+  "#1C0E3C", // 29 violet
+  "#33104F", // 30 purple haze
+  "#5C1366", // 31 magenta haze (the horizon glow)
+  "#FF2A6D", // 32 neon magenta
+  "#00E5FF", // 33 neon cyan
+  "#0A0614", // 34 near-black violet (silhouettes, plates)
+  "#1B1233", // 35 far towers
+  "#2E2456", // 36 dim neon edge, grid lines
+  "#F2EEFF", // 37 neon white (text)
+  "#8E88BC", // 38 lavender grey (quiet text)
+  "#15121F", // 39 dark asphalt (title road)
+  "#B266FF", // 40 neon violet
+  "#0B4A5C", // 41 cyan haze (the glow round a cyan tube)
+  "#CFFAFF", // 42 cyan core (the lit tube itself)
+  "#FFD0E0", // 43 magenta core
 ];
 
 // Logical canvas. Width is fixed (gameplay is tuned around a 160-wide field);

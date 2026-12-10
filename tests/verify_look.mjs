@@ -1,6 +1,7 @@
 // The LOOK pass, asserted against recorded draws: cast shadows that agree with
 // the light, wheel-path wear on the asphalt, a horizon haze that fades instead
-// of dithering, and exhaust that reads as air rather than debris.
+// of dithering, exhaust that reads as air rather than debris, and a neon
+// title whose road stays still.
 import { pathToFileURL, fileURLToPath } from "node:url";
 import path from "node:path";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");   // the repo root
@@ -173,6 +174,36 @@ const sameSet = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
   car.smoke = [{ x: 0, z: 493, age: 0.05, fire: true }];
   reset(); smoke.drawSmoke(ctx, map, 500, 0, car);
   add("D3 nitrous burn stays opaque, nitrous blue at the nozzle", REC.length === 1 && REC[0].c === PALETTE[16]);
+}
+
+// ══ E. THE NEON TITLE: LIT, NOT MOVING ═════════════════════════════════════
+// The title city glows but its ground stays put: the grid, the asphalt, the
+// neon edges and the centre dashes are the same rects at every moment (the
+// old title road scrolled its grass bands, rumble strips and dashes). The
+// driver, the exhaust, the windows and the signs may animate; the road may not.
+{
+  const hud = await imp("src/hud.js");
+  const info = { name: "PLAYER1", career: { unlocked: 1, selected: 1, best: {} },
+    race: { id: 1, name: "CITY SPRINT", length: 11800, unlock: 3 }, races: 8 };
+  const horizon = hud.TITLE_BAND.bottom + 4;
+  const STILL = new Set([PALETTE[36], PALETTE[39], PALETTE[33], PALETTE[32]]);
+  const groundAt = (clock) => {
+    CLOCK = clock; reset(); hud.drawTitleScreen(ctx, info);
+    return REC.filter((r) => r.y > horizon && r.y < H - 44 && STILL.has(r.c)).map((r) => [r.x, r.y, r.w, r.h, r.c].join()).join(" ");
+  };
+  const a = groundAt(0), b = groundAt(800), c = groundAt(1600);
+  add("E1 the title has its road: dark asphalt, the grid, neon edges", a.includes(PALETTE[39]) && a.includes(PALETTE[36]) && a.includes(PALETTE[33]));
+  add("E2 ...and none of it moves: the same rects at 0, 0.8 and 1.6 s", a === b && b === c);
+  CLOCK = 1000;
+  // The HTML menus wear the same night: a dark page ink, the browser bar to
+  // match, and none of the old GameBoy greens.
+  const { readFileSync } = await import("node:fs");
+  const html = readFileSync(path.join(ROOT, "index.html"), "utf8");
+  const lum = (hex) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114) / 255; };
+  const ink = (/--ink:\s*(#[0-9a-fA-F]{6})/.exec(html) || [])[1];
+  const bar = (/name="theme-color" content="(#[0-9a-fA-F]{6})"/.exec(html) || [])[1];
+  add("E3 the menus are dark: night-indigo ink, the theme colour to match, no GameBoy green left",
+    !!ink && lum(ink) < 0.08 && !!bar && bar.toLowerCase() === ink.toLowerCase() && !/--dmg-|#0f380f|#9bbc0f|#8bac0f/i.test(html), `${ink} ${bar}`);
 }
 
 console.log("");

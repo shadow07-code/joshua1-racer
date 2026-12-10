@@ -28,7 +28,7 @@ function pad(num, len) {
   return s;
 }
 
-// ─── Title screen — layered synthwave sunset + receding road hero shot ─────────
+// ─── Title screen — a neon city at night, your car parked on the wet road ─────
 // ── Title layout ──────────────────────────────────────────────────────────────
 // EVERY vertical position on the home screen comes from this block, and ui.js
 // centres the HTML control console inside TITLE_BAND. Canvas art and DOM
@@ -51,54 +51,35 @@ const T_START_Y = H - 44;            // TAP TO START banner (16 tall)
 const T_HINT1_Y = H - 22;
 const T_HINT2_Y = H - 13;
 
-// Sunset gradient bands as FRACTIONS of the sky's height, so the gradient spans
-// the whole sky at ANY canvas height. They used to be absolute pixel offsets
-// authored for a 140px sky; on a tall phone that left the final band as a flat
-// 144px slab of pale yellow instead of a sunset. [fraction, paletteIdx]
-const SKY_BANDS = [
-  [0.00, 23], [0.09, 16], [0.19, 12], [0.30, 15],
-  [0.40, 6],  [0.50, 9],  [0.61, 5],  [0.70, 21],
-];
+// Night sky bands as FRACTIONS of the sky's height, so the gradient spans the
+// whole sky at ANY canvas height: near-black indigo overhead, down through
+// violet to the magenta haze the city lights throw up. [fraction, paletteIdx]
+const SKY_BANDS = [[0.00, 27], [0.30, 28], [0.52, 29], [0.70, 30], [0.86, 31]];
 
-// Deterministic star field (upper sky only).
+// Deterministic star field (upper sky only — the city glow washes out the rest).
 const TITLE_STARS = (() => {
   let s = 0x1a2b3c;
   const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
   const out = [];
-  // Spread over the upper 45% of the sky (was a fixed 0-60px band, which bunched
-  // them all behind the logo once the sky got taller).
-  for (let i = 0; i < 34; i++) {
-    out.push({ x: (rnd() * W) | 0, y: Math.round(rnd() * 0.45 * TITLE_HORIZON), ph: (rnd() * 1000) | 0 });
+  for (let i = 0; i < 26; i++) {
+    out.push({ x: (rnd() * W) | 0, y: Math.round(rnd() * 0.42 * TITLE_HORIZON), ph: (rnd() * 1000) | 0 });
   }
   return out;
 })();
 
-// Deterministic skyline of buildings sitting on the horizon.
-const TITLE_BUILDINGS = (() => {
-  let s = 0x77aa33;
-  const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
-  const out = [];
-  let x = -3;
-  while (x < W + 3) {
-    const w = 9 + ((rnd() * 13) | 0);
-    const h = 12 + ((rnd() * 24) | 0);
-    out.push({ x, w, h, dark: rnd() < 0.5 });
-    x += w + 1 + ((rnd() * 2) | 0);
-  }
-  return out;
-})();
-
-// A 25% black speckle — a QUARTER of the pixels in 2x2 blocks, offset row to row
-// so it reads as an even tint rather than stripes. (ditherRect() is fixed at 50%
-// coverage, which greys the sunset out.) Purely static screen-space fill.
-function tintBand(ctx, y0, h) {
-  for (let yy = 0; yy < h; yy += 2) {
-    const row = (yy / 2) | 0;
-    for (let xx = (row & 1) * 4; xx < W; xx += 8) {
-      rect(ctx, xx, y0 + yy, 2, Math.min(2, h - yy), 0);
-    }
-  }
-}
+// The city, hand-placed so it composes the same at every canvas height (all of
+// it stands on TITLE_HORIZON): a far layer of thin towers, the tall ones with a
+// slow red aircraft light, and a near layer of blocks with lit windows, neon
+// trim and two vertical signs. [x, width, height, antenna | sign]
+const FAR_TOWERS = [
+  [1, 9, 48], [12, 7, 64, 1], [22, 11, 42], [35, 8, 78, 1], [45, 10, 54], [57, 7, 90, 1],
+  [66, 12, 58], [80, 8, 72, 1], [90, 11, 48], [103, 7, 84, 1], [112, 10, 56], [125, 8, 68, 1],
+  [135, 12, 50], [149, 8, 62, 1],
+];
+const NEAR_BLOCKS = [
+  [-2, 15, 26], [14, 12, 40, "RACE"], [27, 17, 22], [45, 10, 32], [56, 16, 18], [73, 14, 24],
+  [88, 12, 34], [101, 18, 20], [120, 12, 38, "J1"], [133, 14, 26], [148, 14, 30],
+];
 
 function drawTitleSky(ctx) {
   for (let b = 0; b < SKY_BANDS.length; b++) {
@@ -108,74 +89,124 @@ function drawTitleSky(ctx) {
       : TITLE_HORIZON;
     rect(ctx, 0, y0, W, y1 - y0, SKY_BANDS[b][1]);
   }
+  // A 2px checker where each band meets the next, so the gradient reads as a
+  // glow rather than as stripes. Static.
+  for (let b = 1; b < SKY_BANDS.length; b++) {
+    const y = Math.round(SKY_BANDS[b][0] * TITLE_HORIZON);
+    ditherRect(ctx, 0, y - 4, W, 4, SKY_BANDS[b][1], 0, 2);
+  }
 }
 
 function drawStars(ctx, t) {
   for (const st of TITLE_STARS) {
     const tw = (Math.floor(t / 380) + st.ph) % 5;
     if (tw === 0) continue;                 // blink off occasionally
-    rect(ctx, st.x, st.y, 1, 1, tw === 1 ? 13 : 1);
+    rect(ctx, st.x, st.y, 1, 1, tw === 1 ? 38 : 37);
   }
 }
 
-function drawSun(ctx, t) {
-  // The sun straddles the horizon (setting behind the city) rather than sitting
-  // mid-sky: that keeps the whole middle of the screen clear for the control
-  // console, and it is where a synthwave sun belongs anyway. The road is drawn
-  // afterwards, so its lower half is naturally cut off by the horizon line.
-  const cx = 80, cy = TITLE_HORIZON - 6;
-  disc(ctx, cx, cy, 20, 9);    // orange glow ring
-  disc(ctx, cx, cy, 17, 21);   // light-yellow body
-  disc(ctx, cx, cy, 14, 5);    // yellow core
-  // Horizontal slats over the lower half, colour matched to the bands behind.
-  rect(ctx, cx - 19, cy + 4,  38, 2, 9);
-  rect(ctx, cx - 19, cy + 8,  38, 2, 9);
-  rect(ctx, cx - 19, cy + 12, 38, 3, 9);
+// A vertical neon sign: a dark plate, the tube round its edge, the letters
+// stacked. `flicker` makes it stutter now and then, like a tube on its way out.
+function drawSign(ctx, cx, bottom, word, tube, glow, core, t, flicker) {
+  const w = 7, h = word.length * 6 + 3, x = cx - 3, top = bottom - h;
+  const ph = t % 5300, off = flicker && (ph < 70 || (ph > 150 && ph < 210));
+  const edge = off ? 36 : tube;
+  if (!off) rect(ctx, x - 1, top - 1, w + 2, h + 2, glow);
+  rect(ctx, x, top, w, h, 34);
+  rect(ctx, x, top, w, 1, edge);
+  rect(ctx, x, top + h - 1, w, 1, edge);
+  rect(ctx, x, top, 1, h, edge);
+  rect(ctx, x + w - 1, top, 1, h, edge);
+  for (let i = 0; i < word.length; i++) text(ctx, word[i], x + 2, top + 2 + i * 6, off ? 36 : core, 1);
 }
 
 function drawSkyline(ctx, t) {
-  for (const b of TITLE_BUILDINGS) {
-    const top = TITLE_HORIZON - b.h;
-    rect(ctx, b.x, top, b.w, b.h, b.dark ? 0 : 23);
-    // Lit windows.
-    for (let wy = top + 2; wy < TITLE_HORIZON - 1; wy += 4) {
-      for (let wx = b.x + 1; wx < b.x + b.w - 1; wx += 3) {
-        let lit = (((wx * 31 + wy * 17) >> 1) & 7) < 3;
-        if (((wx + wy + ((t / 600) | 0)) % 17) === 0) lit = !lit;  // a few twinkle
-        if (lit) rect(ctx, wx, wy, 1, 2, 5);
+  const hz = TITLE_HORIZON;
+  // Far towers: silhouettes a shade off the sky, a few dim windows.
+  for (const [x, w, h, ant] of FAR_TOWERS) {
+    const top = hz - h;
+    rect(ctx, x, top, w, h, 35);
+    for (let wy = top + 3; wy < hz - 2; wy += 4) {
+      for (let wx = x + 1; wx < x + w - 1; wx += 2) {
+        if (((wx * 13 + wy * 7) % 11) === 0) rect(ctx, wx, wy, 1, 1, 36);
       }
     }
+    if (ant) {
+      const ax = x + (w >> 1);
+      rect(ctx, ax, top - 4, 1, 4, 35);
+      rect(ctx, ax, top - 5, 1, 1, (Math.floor((t + x * 97) / 900) % 2 === 0) ? 6 : 7);
+    }
+  }
+  // Near blocks: black against the haze, a dim roof line, lit windows in the
+  // city's neon colours (a few twinkle), and a neon strip down some edges.
+  NEAR_BLOCKS.forEach(([x, w, h, sign], i) => {
+    const top = hz - h;
+    rect(ctx, x, top, w, h, 34);
+    rect(ctx, x, top, w, 1, 36);
+    if (i % 4 === 1) rect(ctx, x, top + 2, 1, (h * 0.6) | 0, 32);
+    if (i % 4 === 3) rect(ctx, x + w - 1, top + 2, 1, (h * 0.6) | 0, 33);
+    if (sign) return;                         // the sign is this block's face
+    for (let wy = top + 3; wy < hz - 2; wy += 4) {
+      for (let wx = x + 2; wx < x + w - 2; wx += 3) {
+        let lit = (((wx * 31 + wy * 17) >> 1) & 7) < 3;
+        if (((wx + wy + ((t / 600) | 0)) % 23) === 0) lit = !lit;  // a few twinkle
+        if (!lit) continue;
+        const k = (wx * 7 + wy * 13) % 10;
+        rect(ctx, wx, wy, 1, 2, k < 4 ? 33 : k < 6 ? 32 : k < 8 ? 40 : 21);
+      }
+    }
+  });
+  for (const [x, w, h, sign] of NEAR_BLOCKS) {
+    if (!sign) continue;
+    const cx = x + (w >> 1), magenta = sign === "RACE";
+    drawSign(ctx, cx, hz - 6, sign, magenta ? 32 : 33, magenta ? 31 : 41, magenta ? 43 : 42, t, !magenta);
   }
 }
 
+// The ground: dark, with a STATIC perspective grid (rows bunch toward the
+// horizon, rays fan out from the vanishing point) — nothing scrolls. Then the
+// wet road: near-black asphalt between a cyan and a magenta neon edge, their
+// light caught along the inside of the edges, and static centre dashes.
 function drawTitleRoad(ctx, t) {
   const cx = 80;
-  const top = TITLE_HORIZON, bottom = H;
-  const span = bottom - top;
-  // Grass + asphalt, scanline by scanline so the road tapers in perspective.
-  for (let y = top; y < bottom; y++) {
+  const top = TITLE_HORIZON, span = H - top;
+  rect(ctx, 0, top, W, span, 34);
+  rect(ctx, 0, top, W, 1, 31);                              // the horizon's glow
+  for (let i = 1; i <= 8; i++) {
+    const f = i / 8;
+    rect(ctx, 0, top + Math.round(f * f * span), W, 1, 36);
+  }
+  for (let y = top + 1; y < H; y++) {
+    const fr = (y - top) / span;
+    for (let k = 3; k <= 8; k++) {
+      const off = k * (4 + fr * 36);
+      if (cx - off >= 0) rect(ctx, (cx - off) | 0, y, 1, 1, 36);
+      if (cx + off < W) rect(ctx, (cx + off) | 0, y, 1, 1, 36);
+    }
+  }
+  // The signs' light on the wet ground below them.
+  for (const [x, w, , sign] of NEAR_BLOCKS) {
+    if (sign) ditherRect(ctx, x + (w >> 1) - 3, top + 1, 7, 12, sign === "RACE" ? 31 : 41, 0, 1);
+  }
+  for (let y = top; y < H; y++) {
     const fr = (y - top) / span;
     const halfw = 8 + fr * 72;
-    // Scrolling grass bands either side.
-    const band = (Math.floor((fr * 26) + t / 90) % 2) === 0;
-    rect(ctx, 0, y, W, 1, band ? 10 : 20);
-    // Asphalt.
-    rect(ctx, (cx - halfw) | 0, y, (halfw * 2) | 0, 1, 3);
-    // Rumble strips (alternating red/white) hugging the road edge.
-    const rOn = (Math.floor((fr * 26) + t / 90) % 2) === 0;
-    const rw = Math.max(1, (2 + fr * 3) | 0);
-    rect(ctx, (cx - halfw - rw) | 0, y, rw, 1, rOn ? 6 : 1);
-    rect(ctx, (cx + halfw) | 0, y, rw, 1, rOn ? 6 : 1);
+    rect(ctx, (cx - halfw) | 0, y, (halfw * 2) | 0, 1, 39);
+    const ew = Math.max(1, (1 + fr * 2) | 0);
+    rect(ctx, (cx - halfw - ew) | 0, y, ew, 1, 33);
+    rect(ctx, (cx + halfw) | 0, y, ew, 1, 32);
+    if (y & 1) {                                            // the edges' sheen on the wet asphalt
+      rect(ctx, (cx - halfw + 1) | 0, y, 1, 1, 41);
+      rect(ctx, (cx + halfw - 2) | 0, y, 1, 1, 31);
+    }
   }
-  // Centre dashes — perspective-spaced and scrolling toward the viewer.
-  const dashPhase = (t / 240) % 1;
-  for (let i = 0; i < 10; i++) {
-    let f = ((i / 10) + dashPhase) % 1;
+  for (let i = 0; i < 7; i++) {
+    const f = (i + 0.35) / 7;
     const yy = top + f * f * span;
     const fr = (yy - top) / span;
-    const dw = Math.max(2, (7 * fr) | 0);
-    const dl = Math.max(2, (12 * fr) | 0);
-    rect(ctx, (cx - dw / 2) | 0, yy | 0, dw, dl, 1);
+    const dw = Math.max(1, (5 * fr) | 0);
+    const dl = Math.max(1, (9 * fr) | 0);
+    rect(ctx, (cx - dw / 2) | 0, yy | 0, dw, dl, 36);
   }
 }
 
@@ -184,7 +215,11 @@ function drawHeroCar(ctx, t, topY) {
   const cx = 80;
   const x = (cx - 10) | 0;                 // sprite is 10w → centre at 80, PARKED (no wobble)
   const baseY = topY + 15 * scale;         // sprite is 15h
-  groundShadow(ctx, cx, baseY, 11);
+  // Neon underglow: a dithered cyan pool on the wet road round the car's base.
+  for (const [dy, hw] of [[-4, 9], [-3, 12], [-2, 14], [-1, 15], [0, 15], [1, 14], [2, 12], [3, 9]]) {
+    ditherRect(ctx, cx - hw, baseY + dy, hw * 2, 1, 33, dy & 1, 1);
+  }
+  groundShadow(ctx, cx, baseY, 11, 34);
   drawSpriteScaled(ctx, selectedSprite(), x, topY, scale);   // your equipped livery
   // Gentle idle exhaust shimmer at the rear (it's parked but running).
   if ((Math.floor(t / 160) % 2) === 0) {
@@ -219,7 +254,7 @@ function drawTitleDriver(ctx, t, carCx, carBaseY) {
   const h = spr.length * scale;
   const topY = (feet - h * rise) | 0;       // crouch = lower; standing = full height
   const dx = drawX | 0;
-  groundShadow(ctx, dx + 6, feet, 7);
+  groundShadow(ctx, dx + 6, feet, 7, 34);
   drawSpriteScaled(ctx, spr, dx, topY, scale);
   // Blink a little spark by the raised fist during the thumbs-up.
   if (spr === SPR_DRIVER_THUMB && (Math.floor(t / 180) % 2 === 0)) {
@@ -240,6 +275,27 @@ function drawFlame(ctx, x, y) {
   rect(ctx, x + 1, y + 6, 3, 1, 6);
 }
 
+// Neon tube lettering: a soft glow two pixels out, the coloured tube one pixel
+// out, and a pale core (the lit gas). lit = false draws the tube dark: one
+// beat of a stutter.
+const GLOW_RING = [[-2, 0], [2, 0], [0, -2], [0, 2], [-2, -1], [-2, 1], [2, -1], [2, 1], [-1, -2], [1, -2], [-1, 2], [1, 2]];
+function neonText(ctx, str, x, y, scale, tube, glow, core, lit = true) {
+  if (lit) for (const [ox, oy] of GLOW_RING) text(ctx, str, x + ox, y + oy, glow, scale);
+  for (let ox = -1; ox <= 1; ox++) {
+    for (let oy = -1; oy <= 1; oy++) if (ox || oy) text(ctx, str, x + ox, y + oy, lit ? tube : glow, scale);
+  }
+  text(ctx, str, x, y, lit ? core : 36, scale);
+}
+
+// A dark glass plate with a neon top edge (the title's info chips).
+function neonPlate(ctx, x, y, w, h, top, bottom = 36) {
+  rect(ctx, x, y, w, h, 34);
+  rect(ctx, x, y, 1, h, 36);
+  rect(ctx, x + w - 1, y, 1, h, 36);
+  rect(ctx, x, y, w, 1, top);
+  rect(ctx, x, y + h - 1, w, 1, bottom);
+}
+
 export function drawTitleScreen(ctx, info) {
   const { name, career, race, races, daily } = info || {};
   const t = performance.now();
@@ -247,49 +303,26 @@ export function drawTitleScreen(ctx, info) {
   // ── Scene ──
   drawTitleSky(ctx);
   drawStars(ctx, t);
-  drawSun(ctx, t);
   drawSkyline(ctx, t);
   drawTitleRoad(ctx, t);
   const carBaseY = drawHeroCar(ctx, t, T_HERO_Y);
   drawTitleDriver(ctx, t, 80, carBaseY);
 
-  // ── Control console backdrop ──
-  // A light tint over the band ui.js drops the HTML controls into, so the
-  // console reads as a deliberate panel and the buttons always have contrast,
-  // while the sunset still shows through it.
-  tintBand(ctx, T_BAND_TOP, T_BAND_BOT - T_BAND_TOP);
-  rect(ctx, 0, T_BAND_TOP, W, 1, 4);
-  rect(ctx, 0, T_BAND_BOT - 1, W, 1, 4);
-
-  // ── Logo ──
-  textOutlinedCentered(ctx, "JOSHUA 1", T_LOGO_Y, 5, 0, 3, 7);   // yellow on black, dk-red shadow
-  textOutlinedCentered(ctx, "RACING",   T_SUB_Y,  6, 0, 2, 7);   // red on black
-  // Gloss sweep — every ~3.5s a narrow angled band of white slides across the
-  // logo (the classic "premium metal" shine). Clipped redraw, so it costs
-  // nothing while idle and never touches the rest of the frame.
-  const sweep = (t % 3500) / 3500;
-  if (sweep < 0.24) {
-    const sx = -24 + (sweep / 0.24) * (W + 48);
-    ctx.save();
-    ctx.beginPath();
-    ctx.transform(1, 0, -0.35, 1, 0, 0);          // slight italic slant
-    ctx.rect(sx, T_LOGO_Y - 4, 9, 44);
-    ctx.clip();
-    textOutlinedCentered(ctx, "JOSHUA 1", T_LOGO_Y, 1, 0, 3);   // white where the band passes
-    textOutlinedCentered(ctx, "RACING",   T_SUB_Y,  1, 0, 2);
-    ctx.restore();
-  }
+  // ── Logo — two neon signs. Every ~6s the "1" stutters, the way a tube does. ──
+  const logoX = ((W - (8 * 4 * 3 - 3)) / 2) | 0;
+  const ph = t % 6200, stutter = ph < 80 || (ph > 160 && ph < 230);
+  neonText(ctx, "JOSHUA", logoX, T_LOGO_Y, 3, 33, 41, 42);
+  neonText(ctx, "1", logoX + 7 * 12, T_LOGO_Y, 3, 33, 41, 42, !stutter);
+  neonText(ctx, "RACING", ((W - (6 * 4 * 2 - 2)) / 2) | 0, T_SUB_Y, 2, 32, 31, 43);
 
   // ── Career chip — who you are, how far up the ladder, and the race on offer ──
   const chipW = 132, chipX = ((W - chipW) / 2) | 0, rowH = 10;
-  rect(ctx, chipX, T_CHIP_Y, chipW, T_CHIP_H, 0);            // dark plate
-  rect(ctx, chipX, T_CHIP_Y, chipW, 1, 5);                   // gold top edge
-  rect(ctx, chipX, T_CHIP_Y + rowH, chipW, 1, 4);            // mid divider
-  rect(ctx, chipX, T_CHIP_Y + T_CHIP_H - 1, chipW, 1, 9);    // orange base
+  neonPlate(ctx, chipX, T_CHIP_Y, chipW, T_CHIP_H, 33);      // cyan top edge
+  rect(ctx, chipX + 1, T_CHIP_Y + rowH, chipW - 2, 1, 36);   // mid divider
   // Row 1 — YOUR handle + career progress.
   drawSprite(ctx, ICN_TROPHY, chipX + 3, T_CHIP_Y + 2);
   const handle = (name || "PLAYER1").slice(0, 10);
-  text(ctx, handle, chipX + 13, T_CHIP_Y + 3, 5, 1);
+  text(ctx, handle, chipX + 13, T_CHIP_Y + 3, 33, 1);
   // Your daily streak, if one is running: a flame and the count.
   if (daily && daily.streak > 0) {
     const fx = chipX + 13 + handle.length * 4 + 3;
@@ -297,64 +330,58 @@ export function drawTitleScreen(ctx, info) {
     text(ctx, String(Math.min(999, daily.streak)), fx + 7, T_CHIP_Y + 3, 9, 1);
   }
   const total = races || 8, open = career ? career.unlocked : 1;
-  textRight(ctx, "CAREER " + open + "/" + total, chipX + chipW - 4, T_CHIP_Y + 3, 1, 1);
+  textRight(ctx, "CAREER " + open + "/" + total, chipX + chipW - 4, T_CHIP_Y + 3, 37, 1);
   // Row 2 — your best finish in the race on offer.
   const wy = T_CHIP_Y + rowH + 2;
   drawSprite(ctx, ICN_FLAG, chipX + 3, wy);
-  text(ctx, "BEST", chipX + 13, wy + 1, 5, 1);
+  text(ctx, "BEST", chipX + 13, wy + 1, 38, 1);
   const best = race && race.daily ? (daily && daily.best ? { place: daily.bestPlace, time: daily.best } : null)
              : career && race ? career.best[race.id] : null;
-  if (best) textRight(ctx, placeWord(best.place) + "  " + raceClock(best.time), chipX + chipW - 4, wy + 1, best.place <= 3 ? 17 : 1, 1);
-  else textRight(ctx, "NOT RACED", chipX + chipW - 4, wy + 1, 4, 1);
+  if (best) textRight(ctx, placeWord(best.place) + "  " + raceClock(best.time), chipX + chipW - 4, wy + 1, best.place <= 3 ? 33 : 37, 1);
+  else textRight(ctx, "NOT RACED", chipX + chipW - 4, wy + 1, 38, 1);
 
   // ── The race on offer — welded to the underside of the chip ──
   if (race && race.daily) {
     // TODAY'S DAILY: the date, the race, the streak, and the streak's week.
     const dY = T_DAILY_Y, dH = T_DAILY_H;
-    rect(ctx, chipX, dY, chipW, dH, 0);
-    rect(ctx, chipX, dY, chipW, 1, 9);
-    rect(ctx, chipX, dY + dH - 1, chipW, 1, 4);
-    text(ctx, "DAILY " + dayLabel(race.day), chipX + 4, dY + 3, 9, 1);
-    textRight(ctx, (race.length / 1000).toFixed(1) + " KM", chipX + chipW - 4, dY + 3, 13, 1);
-    text(ctx, race.name, chipX + 4, dY + 10, 1, 1);
+    neonPlate(ctx, chipX, dY, chipW, dH, 40);                 // violet: the daily
+    text(ctx, "DAILY " + dayLabel(race.day), chipX + 4, dY + 3, 40, 1);
+    textRight(ctx, (race.length / 1000).toFixed(1) + " KM", chipX + chipW - 4, dY + 3, 33, 1);
+    text(ctx, race.name, chipX + 4, dY + 10, 37, 1);
     const streak = daily ? daily.streak : 0;
     const note = daily && daily.doneToday ? "STREAK " + streak : streak ? "KEEP STREAK " + streak : "NEW EVERY DAY";
-    textRight(ctx, note, chipX + chipW - 4, dY + 10, daily && daily.doneToday ? 17 : 9, 1);
+    textRight(ctx, note, chipX + chipW - 4, dY + 10, daily && daily.doneToday ? 33 : 32, 1);
     // The week: one segment per day of the streak's current 7 (a full week
     // earns a freeze).
     const seg = streak ? ((streak - 1) % 7) + 1 : 0;
     const sw = ((chipW - 8 - 6) / 7) | 0;
-    for (let i = 0; i < 7; i++) rect(ctx, chipX + 4 + i * (sw + 1), dY + dH - 4, sw, 2, i < seg ? 5 : 4);
+    for (let i = 0; i < 7; i++) rect(ctx, chipX + 4 + i * (sw + 1), dY + dH - 4, sw, 2, i < seg ? 33 : 36);
   } else if (race) {
     const dY = T_DAILY_Y, dH = T_DAILY_H;
-    rect(ctx, chipX, dY, chipW, dH, 0);
-    rect(ctx, chipX, dY, chipW, 1, 5);
-    rect(ctx, chipX, dY + dH - 1, chipW, 1, 4);
-    text(ctx, "RACE " + race.id, chipX + 4, dY + 3, 5, 1);
-    textRight(ctx, (race.length / 1000).toFixed(1) + " KM", chipX + chipW - 4, dY + 3, 13, 1);
-    text(ctx, race.name, chipX + 4, dY + 10, 1, 1);
+    neonPlate(ctx, chipX, dY, chipW, dH, 32);                 // magenta: a career race
+    text(ctx, "RACE " + race.id, chipX + 4, dY + 3, 32, 1);
+    textRight(ctx, (race.length / 1000).toFixed(1) + " KM", chipX + chipW - 4, dY + 3, 33, 1);
+    text(ctx, race.name, chipX + 4, dY + 10, 37, 1);
     const rule = race.id >= total ? (race.unlock === 1 ? "WIN IT" : "TOP " + race.unlock)
                : race.unlock === 1 ? "WIN TO ADVANCE" : "TOP " + race.unlock + " ADVANCE";
-    textRight(ctx, rule, chipX + chipW - 4, dY + 10, 9, 1);
+    textRight(ctx, rule, chipX + chipW - 4, dY + 10, 38, 1);
     // Career progress bar: how many of the races are open.
     const frac = Math.min(1, open / total);
     const barW = chipW - 8;
-    rect(ctx, chipX + 4, dY + dH - 4, barW, 2, 4);
-    rect(ctx, chipX + 4, dY + dH - 4, Math.max(1, (barW * frac) | 0), 2, 5);
+    rect(ctx, chipX + 4, dY + dH - 4, barW, 2, 36);
+    rect(ctx, chipX + 4, dY + dH - 4, Math.max(1, (barW * frac) | 0), 2, 33);
   }
 
   // ── "TAP TO START" — the primary action, pinned above the control hints ──
-  rect(ctx, 8, T_START_Y, W - 16, 16, 0);
-  rect(ctx, 8, T_START_Y, W - 16, 1, 5);
-  rect(ctx, 8, T_START_Y + 15, W - 16, 1, 9);
-  const promptIdx = (Math.floor(t / 400) % 2 === 0) ? 5 : 1;
-  textOutlinedCentered(ctx, "TAP TO START", T_START_Y + 4, promptIdx, 0, 2);
+  neonPlate(ctx, 8, T_START_Y, W - 16, 16, 33, 32);
+  const promptIdx = (Math.floor(t / 400) % 2 === 0) ? 37 : 33;
+  textOutlinedCentered(ctx, "TAP TO START", T_START_Y + 4, promptIdx, 41, 2);
 
   // ── Control hints — two tight lines (was three; the screen needed the room) ──
-  textCentered(ctx, "TAP SIDES OR ARROWS TO STEER", T_HINT1_Y, 1, 1);
+  textCentered(ctx, "TAP SIDES OR ARROWS TO STEER", T_HINT1_Y, 38, 1);
   // The second line alternates: how to fill the nitro, and how to spend it.
   textCentered(ctx, Math.floor(t / 2600) % 2 === 0 ? "NEAR MISSES + DRAFTING FILL NITRO" : "HOLD BOTH SIDES TO USE NITRO",
-    T_HINT2_Y, 5, 1);
+    T_HINT2_Y, 33, 1);
 }
 
 // The count sits in the open road ABOVE the grid, so the cars lined up beside
@@ -364,9 +391,9 @@ export function drawCountdown(ctx, label) {
   const cy = COUNTDOWN_CY;
   const go = label === "GO!";
   // Dark banner across the middle — world stays visible above and below.
-  rect(ctx, 0, cy - 30, W, 60, 0);
-  rect(ctx, 0, cy - 30, W, 2, 5);
-  rect(ctx, 0, cy + 28, W, 2, 5);
+  rect(ctx, 0, cy - 30, W, 60, 34);
+  rect(ctx, 0, cy - 30, W, 2, 33);
+  rect(ctx, 0, cy + 28, W, 2, 32);
   // Glow disc behind the glyph (green burst on GO!, warm on the count).
   disc(ctx, W / 2, cy - 1, 23, go ? 11 : 7);
   disc(ctx, W / 2, cy - 1, 18, go ? 17 : 9);
@@ -581,10 +608,10 @@ export function drawBiomeBanner(ctx, name, timer, low = false) {
   const y = low ? 42 : 16;
   const w = label.length * 4 - 1;
   const x = ((W - w) / 2) | 0;
-  rect(ctx, x - 5, y - 2, w + 10, 11, 0);            // dark plate
-  rect(ctx, x - 5, y - 2, w + 10, 1, 5);             // gold top/bottom trim
-  rect(ctx, x - 5, y + 8, w + 10, 1, 9);
-  textOutlinedCentered(ctx, label, y + 1, 5, 0, 1);
+  rect(ctx, x - 5, y - 2, w + 10, 11, 34);           // dark glass plate
+  rect(ctx, x - 5, y - 2, w + 10, 1, 33);            // neon top/bottom trim
+  rect(ctx, x - 5, y + 8, w + 10, 1, 32);
+  textOutlinedCentered(ctx, label, y + 1, 42, 34, 1);
 }
 
 // THE WRECK fade — the last stretch of the run-ending beat closes to black in
@@ -668,8 +695,8 @@ export const PROGRESS = { x0: 30, x1: 128, y: 10 };
 export function drawRaceHud(ctx, d) {
   const t = performance.now();
   // ── Top strip: place, gap to the car ahead (or your lead), % complete ──
-  rect(ctx, 0, 0, W, 9, 0);
-  rect(ctx, 0, 8, W, 1, 4);
+  rect(ctx, 0, 0, W, 9, 34);
+  rect(ctx, 0, 8, W, 1, 36);
   const flashOn = d.placeFlash > 0 && Math.floor(t / 100) % 2 === 0;
   text(ctx, "P" + d.place + "/" + d.total, 4, 2, flashOn ? (d.placeUp ? 17 : 6) : d.place <= 3 ? 5 : 1);
   if (d.gap != null && Number.isFinite(d.gap)) {
@@ -682,7 +709,7 @@ export function drawRaceHud(ctx, d) {
   // ── Progress bar: the whole field on one line, the flag at the end ──
   const { x0, x1, y } = PROGRESS;
   const span = x1 - 6 - x0;
-  rect(ctx, x0 - 2, y - 1, x1 - x0 + 4, 6, 0);             // plate
+  rect(ctx, x0 - 2, y - 1, x1 - x0 + 4, 6, 34);            // plate
   rect(ctx, x0, y + 1, span, 2, 23);                       // track
   for (let i = 0; i < 4; i++) {                            // chequered flag
     rect(ctx, x1 - 5 + (i & 1) * 2, y + (i >> 1) * 2, 2, 2, (i === 0 || i === 3) ? 1 : 0);
@@ -701,24 +728,24 @@ export function drawRaceHud(ctx, d) {
 
   // ── Bottom panel: speed | race clock | lives | nitro ──
   const panelTop = H - 22;
-  rect(ctx, 0, panelTop, W, 22, 4);
-  rect(ctx, 0, panelTop, W, 1, 1);
-  rect(ctx, 0, panelTop + 1, W, 1, 2);
+  rect(ctx, 0, panelTop, W, 22, 28);
+  rect(ctx, 0, panelTop, W, 1, 33);
+  rect(ctx, 0, panelTop + 1, W, 1, 36);
   rect(ctx, 0, H - 1, W, 1, 0);
   for (const sx of [48, 88, 126]) {
-    rect(ctx, sx, panelTop + 4, 1, 15, 0);
-    rect(ctx, sx + 1, panelTop + 4, 1, 15, 3);
+    rect(ctx, sx, panelTop + 4, 1, 15, 34);
+    rect(ctx, sx + 1, panelTop + 4, 1, 15, 36);
   }
   // Speed — a boost reads past 200 in nitrous blue.
   drawSprite(ctx, ICN_SPEED, 3, panelTop + 7);
   const topKmh = PHYS.topSpeedKmh || 200;
   const kmh = Math.round(d.speed / PHYS.maxSpeed * topKmh);
   text(ctx, pad(kmh, 3), 13, panelTop + 9, kmh > topKmh ? 13 : kmh >= topKmh - 5 ? 5 : 1);
-  text(ctx, "KMH", 13, panelTop + 15, 5);
+  text(ctx, "KMH", 13, panelTop + 15, 38);
   // Race clock.
   const clk = raceClock(d.time);
   text(ctx, clk.slice(0, clk.indexOf(".")), 54, panelTop + 9, 1);
-  text(ctx, "TIME", 58, panelTop + 15, 5);
+  text(ctx, "TIME", 58, panelTop + 15, 38);
   // Lives — on the last one the lone heart beats.
   const livesCount = Math.max(0, d.lives || 0);
   const lastBeat = livesCount === 1 && Math.floor(t / 260) % 2 === 0;
@@ -727,7 +754,7 @@ export function drawRaceHud(ctx, d) {
     if (i < livesCount && !(i === 0 && lastBeat)) drawSprite(ctx, ICN_HEART, x, panelTop + 8);
     else rect(ctx, x + 1, panelTop + 9, 5, 4, 0);
   }
-  text(ctx, "LIVES", 92, panelTop + 15, 5);
+  text(ctx, "LIVES", 92, panelTop + 15, 38);
   // Nitro — the bar fills pale blue; full it strobes READY; burning it drains.
   const bx = 130, bw = 26, by = panelTop + 8;
   rect(ctx, bx - 1, by - 1, bw + 2, 6, 0);
@@ -746,7 +773,7 @@ export function drawRaceHud(ctx, d) {
   } else {
     rect(ctx, bx, by, (bw * Math.max(0, Math.min(1, d.nitro))) | 0, 4, 13);
     const drafting = d.draft > 0.2;
-    text(ctx, drafting ? "DRAFT" : "NITRO", 133, panelTop + 15, drafting ? 13 : 5);
+    text(ctx, drafting ? "DRAFT" : "NITRO", 133, panelTop + 15, drafting ? 13 : 38);
   }
 }
 
@@ -803,11 +830,11 @@ function boardLine(b, flash) {
 export function drawRaceResults(ctx, res, copied = false) {
   const t = performance.now();
   const flash = Math.floor(t / 300) % 2 === 0;
-  rect(ctx, 0, 0, W, H, 0);
+  rect(ctx, 0, 0, W, H, 27);
   for (const st of GO_STARS) {
     const tw = (Math.floor(t / 420) + st.ph) % 6;
     if (tw < 2) continue;
-    rect(ctx, st.x, st.y, 1, 1, tw === 2 ? 4 : 23);
+    rect(ctx, st.x, st.y, 1, 1, tw === 2 ? 36 : 38);
   }
   if (!res) return;
   const rowH = 9;
@@ -815,12 +842,13 @@ export function drawRaceResults(ctx, res, copied = false) {
   const totalH = 22 + 4 + 20 + 10 + 10 + (bl ? 10 : 0) + rowH * res.rows.length + 6 + 12 + 10 + (res.daily ? 10 : 0);
   let y = Math.max(4, ((H * 0.66 - totalH) / 2) | 0);
 
-  // Banner — FINISHED in green, DNF in red.
+  // Banner — a neon sign: FINISHED in cyan, DNF in magenta.
   const dnf = !res.place;
-  rect(ctx, 0, y, W, 22, dnf ? 6 : 11);
-  rect(ctx, 0, y, W, 2, dnf ? 7 : 0);
-  rect(ctx, 0, y + 20, W, 2, dnf ? 7 : 0);
-  textOutlinedCentered(ctx, dnf ? "DNF" : "FINISHED", y + 4, 1, 0, 2, dnf ? 7 : 0);
+  const word = dnf ? "DNF" : "FINISHED";
+  rect(ctx, 0, y, W, 22, 28);
+  rect(ctx, 0, y, W, 2, dnf ? 32 : 33);
+  rect(ctx, 0, y + 20, W, 2, dnf ? 32 : 33);
+  neonText(ctx, word, ((W - (word.length * 8 - 2)) / 2) | 0, y + 6, 2, dnf ? 32 : 33, dnf ? 31 : 41, dnf ? 43 : 42);
   y += 26;
 
   // The place, big, in podium colours — and the race it was.
@@ -835,7 +863,7 @@ export function drawRaceResults(ctx, res, copied = false) {
 
   // The finishing order.
   res.rows.forEach((r, i) => {
-    if (r.isPlayer) rect(ctx, 8, y - 2, W - 16, rowH, 23);
+    if (r.isPlayer) rect(ctx, 8, y - 2, W - 16, rowH, 29);
     text(ctx, String(i + 1), 12, y, placeIdx(i + 1));
     rect(ctx, 20, y, 3, 5, r.swatch != null ? r.swatch : 1);
     text(ctx, r.name.slice(0, 10), 26, y, r.isPlayer ? 5 : 1);
@@ -860,7 +888,7 @@ export function drawRaceResults(ctx, res, copied = false) {
     y += 10;
     if (line2) textCentered(ctx, line2, y, idx2);
     y += 12;
-    if (y < H - 26) textOutlinedCentered(ctx, "TAP TO RETRY", y, flash ? 5 : 1, 0, 1);
+    if (y < H - 26) textOutlinedCentered(ctx, "TAP TO RETRY", y, flash ? 37 : 33, 34, 1);
     return;
   }
   if (res.unlockedNext) { line = "RACE " + res.unlockedNext + " UNLOCKED!"; idx = flash ? 5 : 17; }
@@ -871,5 +899,5 @@ export function drawRaceResults(ctx, res, copied = false) {
   }
   if (line) textCentered(ctx, line, y, idx);
   y += 12;
-  if (y < H - 26) textOutlinedCentered(ctx, "TAP TO RETRY", y, flash ? 5 : 1, 0, 1);
+  if (y < H - 26) textOutlinedCentered(ctx, "TAP TO RETRY", y, flash ? 37 : 33, 34, 1);
 }
