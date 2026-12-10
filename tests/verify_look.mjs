@@ -204,6 +204,16 @@ const sameSet = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
   const bar = (/name="theme-color" content="(#[0-9a-fA-F]{6})"/.exec(html) || [])[1];
   add("E3 the menus are dark: night-indigo ink, the theme colour to match, no GameBoy green left",
     !!ink && lum(ink) < 0.08 && !!bar && bar.toLowerCase() === ink.toLowerCase() && !/--dmg-|#0f380f|#9bbc0f|#8bac0f/i.test(html), `${ink} ${bar}`);
+  // The race world after dark: the asphalt and every zone's ground sit below
+  // mid-grey (they were bright grass, pale sea and light-grey road), while the
+  // lane seams and the edge strips still stand clear of the road.
+  const asphalt = PALETTE[map.roadIdx];
+  const grounds = road.BIOMES.map((b) => b.name + " " + PALETTE[b.bg] + " " + lum(PALETTE[b.bg]).toFixed(2));
+  add("E4 the race world is dark: the asphalt and every zone's ground below mid-grey",
+    lum(asphalt) < 0.42 && road.BIOMES.every((b) => lum(PALETTE[b.bg]) < 0.42), asphalt + " | " + grounds.join(", "));
+  add("E5 ...and the lane seams and edge strips still stand off the asphalt",
+    lum(PALETTE[2]) - lum(asphalt) > 0.3 && road.BIOMES.every((b) => Math.abs(lum(PALETTE[b.edge]) - lum(asphalt)) > 0.25),
+    road.BIOMES.map((b) => b.name + " edge " + lum(PALETTE[b.edge]).toFixed(2)).join(", ") + " vs " + lum(asphalt).toFixed(2));
 }
 
 console.log("");

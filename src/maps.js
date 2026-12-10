@@ -10,7 +10,7 @@ export const MAPS = {
     biasX: 0,
     bgIdx: 10,           // bright grass
     bgAltIdx: 11,        // darker grass band
-    roadIdx: 3,          // mid gray asphalt
+    roadIdx: 44,         // slate asphalt (the night city; was 3, mid grey)
     roadGrainIdx: 4,     // darker speckle
     shoulderIdx: 4,
     dashIdx: 1,          // white center dash (was yellow)

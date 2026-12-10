@@ -19,15 +19,15 @@ const LANES_DRAWN = 5;
 //   bg = full-screen fill (sky/ground) | shoulder = the band hugging the road
 //   edge = the thin edge strip | haze = the far-horizon atmosphere band
 export const BIOMES = [
-  { name: "CITY",   bg: 10, shoulder: 20, edge: 25, haze: 13,
+  { name: "CITY",   bg: 45, shoulder: 46, edge: 25, haze: 51,
     scenery: [ { kind: "building", weight: 4 }, { kind: "building2", weight: 3 },
                { kind: "tree", weight: 4 }, { kind: "pine", weight: 2 },
                { kind: "bush", weight: 2 }, { kind: "lamp", weight: 2 } ] },
   { name: "TUNNEL", bg: 4,  shoulder: 23, edge: 5,  haze: 23,
     scenery: [ { kind: "lamp", weight: 5 }, { kind: "rock", weight: 2 } ] },
-  { name: "COAST",  bg: 13, shoulder: 21, edge: 25, haze: 13,
+  { name: "COAST",  bg: 47, shoulder: 48, edge: 25, haze: 51,
     scenery: [ { kind: "palm", weight: 5 }, { kind: "bush", weight: 2 }, { kind: "rock", weight: 1 } ] },
-  { name: "BRIDGE", bg: 16, shoulder: 2,  edge: 1,  haze: 13,
+  { name: "BRIDGE", bg: 49, shoulder: 50, edge: 1,  haze: 51,
     scenery: [ { kind: "lamp", weight: 4 } ] },
 ];
 export function biomeAt(seconds) {
