@@ -27,8 +27,8 @@ import { PHYS, RACE } from "../config.js";
 import { project } from "../road.js";
 import { drawSpriteNN, drawShadowNN, drawCharredNN, rect } from "../render.js";
 import { checkTrafficHit, knockCar } from "./traffic.js";
-import { rampUnder, startJump, updateAir, airHeight, airScale } from "./ramps.js";
-import { checkBarrelHit, blowUp, drawFlame, BARREL_HALF_X } from "./cops.js";
+import { rampUnder, startJump, updateAir, carryOver, airHeight, airScale } from "./ramps.js";
+import { checkBarrelHit, blowUp, drawFlame, BARREL_HALF_X, BARREL_HALF_Z } from "./cops.js";
 
 const LANES = 5;
 const SCALE = 1.05;                         // the player's own blit scale (player.js)
@@ -60,11 +60,11 @@ const laneW = (halfRoad) => (halfRoad * 2) / LANES;
 // `swing` is how far its form (skill) drifts over a ~100 s cycle, `misjudge`
 // scales how often it reacts late.
 export const TEMPERS = {
-  ace:      { tag: "ACE",      swing: 0.05, misjudge: 0.4 },
-  blocker:  { tag: "BLOCKER",  swing: 0.10, misjudge: 1.0 },
-  bully:    { tag: "BULLY",    swing: 0.10, misjudge: 1.0 },
-  wildcard: { tag: "WILDCARD", swing: 0.22, misjudge: 1.6 },
-  closer:   { tag: "CLOSER",   swing: 0.08, misjudge: 0.8 },
+  ace:      { swing: 0.05, misjudge: 0.4 },
+  blocker:  { swing: 0.10, misjudge: 1.0 },
+  bully:    { swing: 0.10, misjudge: 1.0 },
+  wildcard: { swing: 0.22, misjudge: 1.6 },
+  closer:   { swing: 0.08, misjudge: 0.8 },
 };
 const CAR_TEMPER = { rosso: "closer", midnight: "blocker", jade: "ace", phantom: "bully", sunburst: "wildcard", chrome: "ace", elevate: "ace" };
 export function temperFor(carId) { return CAR_TEMPER[carId] || "ace"; }
@@ -365,7 +365,10 @@ export function updateRacers(racers, dt, env) {
     else r.speed = Math.max(top, r.speed - (r.lift > 0 ? RACE.aiBrake : PHYS.drag) * dt);
     r.z += r.speed * dt;
     // ── RAMPS: run over one and it flies (nothing on the road touches it) ──
-    if (r.air > 0) updateAir(r, dt);
+    if (r.air > 0) {
+      carryOver(r, env.cops ? env.cops.barrels : null, BARREL_HALF_X, BARREL_HALF_Z, dt);
+      updateAir(r, dt);
+    }
     else if (env.ramps && rampUnder(env.ramps, r)) startJump(r, r.speed);
     if (!r.finished && r.z >= env.raceLen) {
       r.finished = true;

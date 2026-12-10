@@ -35,19 +35,19 @@ import {
   makeTrafficSystem, updateTraffic, drawTraffic, drawNightLights, checkTrafficHit, knockCar, pullSpawnToHorizon,
 } from "./entities/traffic.js";
 import {
-  makeRacer, updateRacers, resolveBumps, draftFor, standings, projectedTime, drawRacers, drawRacerLights, TEMPERS,
+  makeRacer, updateRacers, resolveBumps, draftFor, standings, projectedTime, drawRacers, drawRacerLights,
 } from "./entities/racers.js";
 import { RACES, raceById, getCareer, selectRace, recordResult } from "./career.js";
 import { dailyRace, getDaily, recordDaily, shareLine, roadRandom, dayLabel } from "./dailyrace.js";
 import { updateSmoke, drawSmoke } from "./entities/smoke.js";
-import { makeRampSystem, updateRamps, rampUnder, startJump, updateAir, drawRamps } from "./entities/ramps.js";
-import { makeCopsSystem, updateCops, drawCops, checkBarrelHit, blowUp, helisUp } from "./entities/cops.js";
+import { makeRampSystem, updateRamps, rampUnder, startJump, updateAir, carryOver, drawRamps } from "./entities/ramps.js";
+import { makeCopsSystem, updateCops, drawCops, checkBarrelHit, blowUp, helisUp, BARREL_HALF_X, BARREL_HALF_Z } from "./entities/cops.js";
 import { makeScenerySystem, updateScenery, drawScenery } from "./scenery.js";
 import {
   drawTitleScreen, drawPaused, drawCountdown, drawTutorialOverlay, drawSteerHints, drawShieldMsg,
   drawCrashImpact, drawCrashFlash, drawPerfect, drawLastLifePulse,
   drawBiomeBanner, drawZoneFlash, drawWreckFade,
-  drawRaceHud, drawBumpSparks, drawRaceResults, placeWord, drawRivalMarkers, MARKER_Y, drawRivalTags,
+  drawRaceHud, drawBumpSparks, drawRaceResults, placeWord, drawRivalMarkers, MARKER_Y,
 } from "./hud.js";
 import { registerServiceWorker, initInstallBanner, initInstallButton, initInstallSplash, setInstallButtonVisible } from "./pwa.js";
 import {
@@ -1092,13 +1092,15 @@ function updateRace(dt) {
   if (p.boost <= 0) addNitro(dt * RACE.nitroDraftRate * p.draft);
 
   // ── RAMPS ── run over one and you take off; in the air nothing on the road
-  // can touch you, and every car that passes under you counts on landing.
+  // can touch you, every car that passes under you counts on landing, and a
+  // burning barrel where you'd come down is carried over (carryOver).
   updateRamps(g.ramps, p.z, g.traffic, g.map, g.race.length);
   if (p.air > 0) {
     for (const c of [...g.traffic.list, ...g.cops.barrels]) {
       if (c.smashed || c.hit || c.flownBy === p) continue;
       if (c.z < p.z && c.z > p.z - 10 && Math.abs(c.x - p.x) < 12) { c.flownBy = p; p.airOver = (p.airOver || 0) + 1; }
     }
+    carryOver(p, g.cops.barrels, BARREL_HALF_X, BARREL_HALF_Z, dt);
     if (updateAir(p, dt)) landed();
   } else if (!g.finished && rampUnder(g.ramps, p)) {
     startJump(p, p.speed);
@@ -1107,7 +1109,7 @@ function updateRace(dt) {
   }
 
   // ── Traffic, then the rivals, then contact between racers (not in the air) ──
-  updateTraffic(g.traffic, dt, p.z, g.map, { playerX: p.x, onNearMiss }, 0, false);
+  updateTraffic(g.traffic, dt, p.z, g.map, { playerX: p.x, playerAir: p.air > 0, onNearMiss }, 0, false);
   // ── The police helicopter ── runs over the road, dropping burning barrels.
   updateCops(g.cops, dt, copsEnv());
   const choppers = helisUp(g.cops);
@@ -1273,17 +1275,6 @@ function drawWorld() {
   drawPlayerLights(ctx, p, g.map, ns);
 }
 
-// On the grid: each rival's temperament over its roof, so you know who's who.
-function rivalTags() {
-  const p = g.player, out = [];
-  for (const r of g.racers) {
-    const s = project(g.map, p.z, p.x, r);
-    if (!s) continue;
-    out.push({ sx: s.sx, sy: s.sy - 15, text: (TEMPERS[r.temper] || TEMPERS.ace).tag, swatch: r.swatch });
-  }
-  return out;
-}
-
 // Rivals closing from behind that you can't see yet (their car's nose is still
 // below the bottom of the play area): one marker each, at its line.
 function rivalMarks() {
@@ -1382,7 +1373,6 @@ function render() {
     drawRaceHud(ctx, hudData());
     const t = g.countdownTime;
     const label = t < 1 ? "3" : t < 2 ? "2" : t < 3 ? "1" : "GO!";
-    drawRivalTags(ctx, rivalTags());
     drawCountdown(ctx, label);
     drawSteerHints(ctx, 1);   // steer-zone ripples — every race
     return;

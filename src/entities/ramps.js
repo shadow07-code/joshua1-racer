@@ -77,6 +77,35 @@ export function startJump(car, speed) {
   const k = Math.max(0.5, Math.min(1.3, speed / PHYS.maxSpeed));
   car.airT = RACE.rampAir * k;
   car.air = car.airT;
+  car.airCarry = 0;
+}
+// You fly OVER a burning barrel, so never land on one: coming down on it (or
+// so close in front of it that it would be hit within RACE.rampCarryReact s
+// of touchdown, too soon for anyone to steer round) the flight carries on
+// until the car is past it. Only the rest of the descent is stretched, so the
+// height never jumps; at most RACE.rampCarryMax s is added to one flight (a
+// barrel it can't clear in that is left as it was). Call it every airborne
+// frame, before updateAir: it follows steering in the air and late drops.
+// hazards: [{ x, z, hit }]; hx, hz: their half sizes; dt: this frame's step
+// (updateAir takes it off next, so the car comes down v * (air - dt) on).
+export function carryOver(car, hazards, hx, hz, dt = 0) {
+  if (!(car.air > 0) || !(car.airT > 0) || !hazards || !hazards.length) return;
+  const v = Math.max(1, car.speed);
+  const cx = PHYS.carHalfWidth, cz = PHYS.carHalfHeight * 0.5;
+  const land = car.z + v * Math.max(0, car.air - dt);  // where it comes down now
+  let need = land;
+  for (const b of hazards) {
+    if (b.hit || Math.abs(b.x - car.x) >= hx + cx) continue;
+    const near = b.z - hz - cz, far = b.z + hz + cz;  // where the two boxes touch
+    if (far > land && near < land + v * RACE.rampCarryReact) need = Math.max(need, far + 0.5);
+  }
+  if (need <= land) return;
+  const air = (need - car.z) / v + dt, more = air - car.air;
+  if ((car.airCarry || 0) + more > RACE.rampCarryMax) return;
+  const u = 1 - car.air / car.airT;                    // how far through the flight
+  car.airCarry = (car.airCarry || 0) + more;
+  car.air = air;
+  car.airT = air / (1 - u);
 }
 // Advance a flight; true on the frame it lands.
 export function updateAir(car, dt) {

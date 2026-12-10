@@ -241,6 +241,9 @@ export const RACE = {
   // the last rampEndGapM. A jump lasts rampAir s at top speed (x0.5 - x1.3 with
   // speed) and peaks rampHeightPx up, the car rampGrow bigger there. Landing
   // pays rampNitro, plus rampNitroPerCar for every car you flew over.
+  // Coming down ON a burning barrel, or so close before one that it would be
+  // hit within rampCarryReact s of touchdown, the jump carries on past it
+  // (a longer, lower descent), adding at most rampCarryMax s to the flight.
   rampFirstM: 700,
   rampEvery: [900, 1400],
   rampSpawnAheadM: 200,
@@ -250,6 +253,8 @@ export const RACE = {
   rampGrow: 0.2,
   rampNitro: 0.08,
   rampNitroPerCar: 0.12,
+  rampCarryReact: 0.3,
+  rampCarryMax: 0.9,
   // POLICE HELICOPTER (entities/cops.js): over the road between heliFrom and
   // heliTo of your race, a run every heliEvery s (one chopper first, then a
   // pair). The first run drops heliDrops burning barrels, each of a pair

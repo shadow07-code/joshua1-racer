@@ -492,11 +492,15 @@ export function updateTraffic(sys, dt, playerZ, map, cbs, clearAheadDist = 0, al
     // shave that doesn't crash topped out at tightness 0.57 and PERFECT! (0.6)
     // could only fire while invulnerable — ghosting THROUGH a car — and the car
     // you had just crashed into scored as a near miss too (40 crashes in 48).
-    // Contact (daylight < 0) now never counts.
+    // Contact (daylight < 0) now never counts. Nor does a car you pass in the
+    // air off a ramp: nothing on the road can touch you there, so nothing is
+    // near (what you clear counts toward BIG AIR! instead).
     if (!c.nearMissed) {
       const dz = c.z - playerZ;
       const zone = shaveZoneZ(c);
-      if (dz > -zone && dz < zone) {
+      if (dz > -zone && dz < zone && cbs?.playerAir) {
+        c.nearMissed = true;
+      } else if (dz > -zone && dz < zone) {
         const dx = Math.abs(c.x - (cbs?.playerX ?? 0));
         if (c.minDx == null || dx < c.minDx) c.minDx = dx;
       } else if (dz <= -zone && c.minDx != null) {

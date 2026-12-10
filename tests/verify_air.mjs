@@ -140,6 +140,28 @@ const ramp = (dz, x) => { const r = { z: g.player.z + dz, x, lane: 2, used: new 
   Object.assign(r, { lane: 2, x: q.x, z: q.z + 2, speed: q.speed - 4, think: 9, youHitAt: undefined });
   H.run(0.3);
   add("R9 flying over a rival is no contact", r.youHitAt === undefined, `hit at ${r.youHitAt}`);
+  // In the air nothing is a near miss: nothing can touch you up there, so
+  // nothing is near. The same shave on the ground is a PERFECT!.
+  g.racers.length = 0;
+  const SK = TRAFFIC_SKINS[0], EDGE = PHYS.carHalfWidth + (SK.w * SK.scale / 2) * 0.85 * 0.70;
+  const shaveNow = () => {
+    const w0 = H.audioCalls("sfxWhoosh").length, p0 = H.audioCalls("sfxPerfect").length, c0 = g.chain;
+    const up = q.air > 0, c = car(3, EDGE + 1, 5);
+    until(() => c.nearMissed, 90);
+    return { up, judgedUp: q.air > 0, combo: g.chain - c0,
+      perfect: H.audioCalls("sfxPerfect").length - p0, whoosh: H.audioCalls("sfxWhoosh").length - w0 };
+  };
+  H.run(1); quietRoad(); q.x = laneX(2, half); H.run(0.6);
+  const onGround = shaveNow();
+  H.run(0.6); quietRoad(); q.x = laneX(2, half);
+  ramp(8, q.x);
+  until(() => q.air > 0, 30);
+  const inAir = shaveNow();
+  until(() => !(q.air > 0), 120);
+  add("R11 in the air nothing is a near miss (the same shave on the ground is a PERFECT!)",
+    !onGround.up && onGround.perfect === 1 && onGround.combo === 1
+    && inAir.up && inAir.judgedUp && inAir.combo === 0 && inAir.perfect === 0 && inAir.whoosh === 0,
+    `ground ${JSON.stringify(onGround)}, air ${JSON.stringify(inAir)}`);
 }
 
 // ═══ C. THE POLICE HELICOPTER ════════════════════════════════════════════════
@@ -257,6 +279,52 @@ const ramp = (dz, x) => { const r = { z: g.player.z + dz, x, lane: 2, used: new 
   until(() => trb.hit, 120);
   add("C9 a car of traffic that runs into a barrel is knocked off the road, and the barrel goes up", tc.smashed && trb.hit && !g.cops.barrels.includes(trb),
     `smashed ${tc.smashed}, barrel hit ${trb.hit}`);
+
+  // You fly OVER a barrel: come down on one, or just short of one (too close
+  // to steer round after touchdown), and the jump carries you on past it.
+  {
+    start(); settle(10); quietRoad();
+    const s = g.player, hf = g.map.roadHalfWidth;
+    // d: the barrel's distance past takeoff; late: drop it only once the car
+    // is that far through its flight (on its way down, where it's steep).
+    const jumpAt = (d, late = 0) => {
+      H.run(1); quietRoad(); g.racers.length = 0;
+      Object.assign(s, { x: laneX(2, hf), speed: PHYS.maxSpeed, invuln: 0, lives: 3, bounce: 0 });
+      ramp(8, s.x);
+      until(() => { s.speed = PHYS.maxSpeed; return s.air > 0; }, 30);
+      const base = s.airT, z0 = s.z, bar = { x: s.x, z: z0 + d, flame: 0, hit: false };
+      until(() => { s.speed = PHYS.maxSpeed; return 1 - s.air / s.airT >= late; }, 60);
+      g.cops.barrels.push(bar);
+      let h0 = airHeight(s), maxStep = 0, n = 0;
+      while (s.air > 0 && n++ < 200) {
+        s.speed = PHYS.maxSpeed; H.tick();
+        const h = airHeight(s); maxStep = Math.max(maxStep, Math.abs(h - h0)); h0 = h;
+      }
+      for (let k = 0; k < 45 && s.lives === 3; k++) { s.speed = PHYS.maxSpeed; H.tick(); }
+      return { d, crashed: s.lives < 3, hit: bar.hit, carried: +(s.airT - base).toFixed(2), maxStep: +maxStep.toFixed(2) };
+    };
+    const runs = [42, 50, 58, 66, 74].map((d) => jumpAt(d)).concat([jumpAt(52, 0.8)]);
+    add("C10 come down on a burning barrel (or just short of one) and the jump carries you past it, untouched; the height never jumps",
+      runs.every((x) => !x.crashed && !x.hit && x.carried > 0 && x.maxStep < 1), JSON.stringify(runs));
+    const beyond = jumpAt(88);
+    add("C11 ...only that far: a barrel well past where you land is yours to steer round (drive on into it and it's a crash)",
+      beyond.crashed && beyond.hit && beyond.carried === 0, JSON.stringify(beyond));
+  }
+  // ...and so is a rival.
+  {
+    start(); settle(10); quietRoad();
+    const q = g.player, r = g.racers[0], hf = g.map.roadHalfWidth; g.racers.length = 1;
+    q.x = laneX(0, hf);
+    Object.assign(r, { lane: 3, x: laneX(3, hf), z: q.z + 30, speed: q.speed, think: 9, boost: 0, invuln: 0, knock: 0, crashes: 0, damage: 0 });
+    ramp(42, laneX(3, hf));
+    until(() => r.air > 0, 60);
+    const base = r.airT, rb = { x: r.x, z: r.z + r.speed * r.air, flame: 0, hit: false };   // where it comes down
+    g.cops.barrels.push(rb);
+    until(() => !(r.air > 0), 150);
+    H.run(0.5);
+    add("C12 a rival coming down on a barrel is carried over it too", r.airT > base && r.crashes === 0 && !rb.hit,
+      `carried ${(r.airT - base).toFixed(2)} s, crashes ${r.crashes}, barrel hit ${rb.hit}`);
+  }
 }
 
 // ═══ D. MORE CHOPPERS, AND BARRELS THAT HURT THE RIVALS ═════════════════════

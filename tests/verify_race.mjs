@@ -2,7 +2,7 @@
 // and the launch, nitro (near misses, the slipstream, the tap), paint-trading
 // with rivals, three lives and the DNF, the finish line, the results and the
 // career ladder.
-globalThis.__EXTRA_EXPORTS = ["nextRace", "onNearMiss", "applySoundChoice", "rivalTags"];
+globalThis.__EXTRA_EXPORTS = ["nextRace", "onNearMiss", "applySoundChoice"];
 const H = await import("./harness.mjs");
 const { M, REC } = H;
 const { g, STATES } = M;
@@ -12,6 +12,7 @@ const { TRAFFIC_SKINS } = await import("../src/sprites.js");
 const { RACES, getCareer, selectRace } = await import("../src/career.js");
 const { CARS, getSelectedId } = await import("../src/garage.js");
 const { HALF_X, HALF_Z, laneX, TEMPERS, temperFor } = await import("../src/entities/racers.js");
+const { project } = await import("../src/road.js");
 // Thumbs on the game canvas (375 x 812 in the harness): x < 187 is the left half.
 const cv = document.getElementById("game");
 const thumb = (type, id, x, y = 600) => {
@@ -581,24 +582,29 @@ const car = (dz, dx, speed = 15) => {
 
 // ═══ K. RIVALS WITH CHARACTER: temperaments, and a grudge after a takedown ═══
 {
-  // Each car keeps its temperament all career; the grid shows who's who.
+  // Each car keeps its temperament all career; the grid shows no names over
+  // the cars (the user: "dont display the player names during start").
   setCareer({ unlocked: 3, selected: 1, best: {} });
   H.seed(5); g.state = STATES.TITLE; H.tick();
   H.key("Enter"); H.key("Enter", "keyup");
   until(() => g.state === STATES.COUNTDOWN, 20);
   const fixed1 = g.racers.every((r) => r.temper === temperFor(r.carId));
-  const tags = M.rivalTags();
   H.REC.on = true; H.REC.list.length = 0; H.tick(); H.REC.on = false;
-  const under = g.racers.filter((r) => H.REC.list.some((o) => o.h === 1 && o.c === PALETTE[r.swatch] && o.w === TEMPERS[r.temper].tag.length * 4 + 1)).length;
-  const above = tags.every((tg, i) => tg.text === TEMPERS[g.racers[i].temper].tag);
+  // A name plate: a dark bar a text line tall, just above a rival's roof.
+  const plated = g.racers.filter((r) => {
+    const s = project(g.map, g.player.z, g.player.x, r);
+    return s && H.REC.list.some((o) => o.c === PALETTE[0] && o.h >= 8 && o.h <= 12 && o.w >= 8
+      && Math.abs(o.x + o.w / 2 - s.sx) < 5 && o.y > s.sy - 26 && o.y < s.sy - 8);
+  }).length;
+  const gridSize = g.racers.length;
   setCareer({ unlocked: 3, selected: 3, best: {} });
   g.state = STATES.TITLE; H.tick();
   H.key("Enter"); H.key("Enter", "keyup");
   until(() => g.state === STATES.COUNTDOWN, 20);
   const fixed3 = g.racers.every((r) => r.temper === temperFor(r.carId));
   const kinds = new Set(Object.values({ rosso: 0, midnight: 0, jade: 0, phantom: 0, sunburst: 0 }).map((_, i) => temperFor(["rosso", "midnight", "jade", "phantom", "sunburst"][i])));
-  add("K1 every rival car keeps its temperament (all five kinds in the garage), and the grid tags each one over its roof",
-    fixed1 && fixed3 && kinds.size === 5 && tags.length === 5 && above && under === 5, `tags ${tags.map((x) => x.text)}, underlined ${under}`);
+  add("K1 every rival car keeps its temperament (all five kinds in the garage), and the grid shows no names over the cars",
+    fixed1 && fixed3 && kinds.size === 5 && gridSize === 5 && plated === 0, `plated ${plated} of ${gridSize}`);
   setCareer(null);
 
   // BLOCKER: tuck in close behind it and it takes your lane (once, and holds it)...
