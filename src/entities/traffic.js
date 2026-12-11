@@ -696,13 +696,15 @@ const HIT_SCALE = 0.85;
 // hitboxes meet side by side.
 function shaveZoneZ(c) { return PHYS.carHalfHeight * 0.5 + skinHalfZ(c.skin) * HIT_SCALE * 0.34; }
 function shaveEdgeX(c) { return PHYS.carHalfWidth + skinHalfX(c.skin) * HIT_SCALE * 0.70; }
+// A car's collidable half sizes (checkTrafficHit's box), for whatever needs to
+// know where it can be touched: a jump coming down (carryOver, ramps.js).
+export const hitHalfX = (c) => skinHalfX(c.skin) * HIT_SCALE * 0.70;
+export const hitHalfZ = (c) => skinHalfZ(c.skin) * HIT_SCALE * 0.34;
 export function checkTrafficHit(sys, box) {
   for (const c of sys.list) {
     if (c.smashed) continue;                 // already knocked off the road
-    const hx = skinHalfX(c.skin) * HIT_SCALE, hz = skinHalfZ(c.skin) * HIT_SCALE;
-    const x1 = c.x - hx * 0.70, x2 = c.x + hx * 0.70;
-    const z1 = c.z - hz * 0.34, z2 = c.z + hz * 0.34;
-    if (box.x1 < x2 && box.x2 > x1 && box.z1 < z2 && box.z2 > z1) return c;
+    const hx = hitHalfX(c), hz = hitHalfZ(c);
+    if (box.x1 < c.x + hx && box.x2 > c.x - hx && box.z1 < c.z + hz && box.z2 > c.z - hz) return c;
   }
   return null;
 }

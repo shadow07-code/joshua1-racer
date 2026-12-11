@@ -109,16 +109,33 @@ const ramp = (dz, x) => { const r = { z: g.player.z + dz, x, lane: 2, used: new 
   add("R6 a slow jump over nothing: a shorter hop, AIR! and a little nitro",
     Math.abs(slowFlight - slowWant) < 0.03 && slowFlight < RACE.rampAir * 0.8 && g.shieldMsg === "AIR!" && Math.abs(p.nitro - RACE.rampNitro) < 1e-6,
     `flight ${slowFlight.toFixed(2)} (want ${slowWant.toFixed(2)}), ${g.shieldMsg}, tank ${p.nitro.toFixed(3)}`);
-  // Land ON a car and it's a crash like any other.
-  H.run(1.2); quietRoad(); p.x = laneX(2, half);
-  ramp(10, p.x);
-  until(() => p.air > 0, 30);
-  const sitter = car(0, 0, p.speed);                    // pacing you, right under the car
-  sitter.cruise = p.speed;
-  const l1 = p.lives;
-  until(() => !(p.air > 0), 120);
-  until(() => p.lives < l1, 10);
-  add("R7 ...but land on a car and it's a crash", p.lives === l1 - 1, `lives ${l1}->${p.lives}`);
+  // You never come down ON a car: on one, or just short of one (too close to
+  // steer round), the jump carries you on past it, and it counts as flown
+  // over. d: how far past the spot you'd come down on the car will be by then;
+  // dx: how far across; late: put it there only once you're that far through
+  // the flight (on the way down, where it's steep).
+  const landOn = (d, dx = 0, late = 0) => {
+    H.run(1.2); quietRoad(); g.racers.length = 0;
+    Object.assign(p, { x: laneX(2, half), speed: PHYS.maxSpeed, invuln: 0, lives: 3, bounce: 0 });
+    ramp(8, p.x);
+    until(() => { p.speed = PHYS.maxSpeed; return p.air > 0; }, 30);
+    const base = p.airT;
+    until(() => { p.speed = PHYS.maxSpeed; return 1 - p.air / p.airT >= late; }, 60);
+    const c = car((p.speed - 15) * p.air + d, dx, 15);
+    let h0 = airHeight(p), maxStep = 0, n = 0;
+    while (p.air > 0 && n++ < 200) {
+      p.speed = PHYS.maxSpeed; H.tick();
+      const h = airHeight(p); maxStep = Math.max(maxStep, Math.abs(h - h0)); h0 = h;
+    }
+    for (let k = 0; k < 90 && p.lives === 3; k++) { p.speed = PHYS.maxSpeed; H.tick(); }
+    return { d, dx, crashed: p.lives < 3, over: c.flownBy === p, carried: +(p.airT - base).toFixed(2), maxStep: +maxStep.toFixed(2) };
+  };
+  const onCars = [-4, 0, 4, 10].map((d) => landOn(d)).concat([landOn(0, 0, 0.8)]);
+  add("R7 come down on a car (or just short of one) and the jump carries you past it, untouched, and it counts as flown over; the height never jumps",
+    onCars.every((x) => !x.crashed && x.over && x.carried > 0 && x.maxStep < 1), JSON.stringify(onCars));
+  const aside = landOn(0, laneX(3, half) - laneX(2, half)), past = landOn(34);
+  add("R7b ...only that one: a car a lane over, or well past where you land, is yours to steer round (drive on into it and it's a crash)",
+    !aside.crashed && aside.carried === 0 && past.crashed && past.carried === 0, JSON.stringify([aside, past]));
 
   // Rivals fly too: over a ramp, and over traffic untouched while airborne; and
   // no paint-trading with a car in the air.
@@ -140,6 +157,17 @@ const ramp = (dz, x) => { const r = { z: g.player.z + dz, x, lane: 2, used: new 
   Object.assign(r, { lane: 2, x: q.x, z: q.z + 2, speed: q.speed - 4, think: 9, youHitAt: undefined });
   H.run(0.3);
   add("R9 flying over a rival is no contact", r.youHitAt === undefined, `hit at ${r.youHitAt}`);
+  // A rival coming down on a car is carried past it too.
+  H.run(1); quietRoad();
+  q.x = laneX(0, half);
+  Object.assign(r, { lane: 3, x: laneX(3, half), z: q.z + 30, speed: q.speed, think: 9, boost: 0, invuln: 0, knock: 0, crashes: 0 });
+  ramp(42, laneX(3, half));
+  until(() => r.air > 0, 60);
+  const rBase = r.airT, rc = car(r.z - q.z + (r.speed - 15) * r.air, laneX(3, half) - q.x, 15);   // where it comes down
+  until(() => !(r.air > 0), 150);
+  H.run(0.5);
+  add("R9b a rival coming down on a car is carried past it too", r.airT > rBase && r.crashes === 0 && !rc.smashed && rc.z < r.z,
+    `carried ${(r.airT - rBase).toFixed(2)} s, crashes ${r.crashes}, car smashed ${!!rc.smashed}, car ${(rc.z - r.z).toFixed(1)} m ahead`);
   // In the air nothing is a near miss: nothing can touch you up there, so
   // nothing is near. The same shave on the ground is a PERFECT!.
   g.racers.length = 0;

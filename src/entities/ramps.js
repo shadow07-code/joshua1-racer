@@ -1,8 +1,8 @@
 // RAMPS: kickers on the road. Drive over one and the car JUMPS: a short flight
 // (longer the faster you hit it) in which nothing on the road can touch it.
 // Traffic, a rival, a burning barrel all pass underneath. You can steer in the
-// air; land on a car and it's a crash like any other. A rival that runs over a
-// ramp flies too.
+// air, and you never come down on a car or a barrel: the flight carries you on
+// past it (carryOver). A rival that runs over a ramp flies too.
 //
 // A ramp is flat road furniture with no motion of its own. The jump is drawn
 // on the CAR: it rises off its shadow and grows a little at the top of the
@@ -79,28 +79,38 @@ export function startJump(car, speed) {
   car.air = car.airT;
   car.airCarry = 0;
 }
-// You fly OVER a burning barrel, so never land on one: coming down on it (or
-// so close in front of it that it would be hit within RACE.rampCarryReact s
-// of touchdown, too soon for anyone to steer round) the flight carries on
-// until the car is past it. Only the rest of the descent is stretched, so the
-// height never jumps; at most RACE.rampCarryMax s is added to one flight (a
-// barrel it can't clear in that is left as it was). Call it every airborne
-// frame, before updateAir: it follows steering in the air and late drops.
-// hazards: [{ x, z, hit }]; hx, hz: their half sizes; dt: this frame's step
-// (updateAir takes it off next, so the car comes down v * (air - dt) on).
+// You fly OVER a car or a burning barrel, so never land on one: coming down on
+// it (or just short of it, so close that it would be hit within
+// RACE.rampCarryReact s of touchdown, too soon for anyone to steer round) the
+// flight carries on until the car is past it. Only the rest of the descent is
+// stretched, so the height never jumps; at most RACE.rampCarryMax s is added
+// to one flight (one it can't clear in that is left as it was), and a flight
+// is never cut short. Call it every airborne frame, once for each kind of
+// hazard, before updateAir: it follows steering in the air, lane changes and
+// late drops.
+// hazards: [{ x, z, hit | smashed, speed }]: a barrel sits still, a car drives
+// on at its own speed (negative: a wrong-way car), so what counts is how fast
+// you close on it; one you don't gain on is left as it is. hx, hz: their half
+// sizes, a number or a function of one. dt: this frame's step (updateAir takes
+// it off next, so the car comes down v * (air - dt) on; traffic still moves
+// this frame).
 export function carryOver(car, hazards, hx, hz, dt = 0) {
   if (!(car.air > 0) || !(car.airT > 0) || !hazards || !hazards.length) return;
   const v = Math.max(1, car.speed);
   const cx = PHYS.carHalfWidth, cz = PHYS.carHalfHeight * 0.5;
-  const land = car.z + v * Math.max(0, car.air - dt);  // where it comes down now
-  let need = land;
+  const left = Math.max(0, car.air - dt);              // flight to go after this frame
+  let need = left;
   for (const b of hazards) {
-    if (b.hit || Math.abs(b.x - car.x) >= hx + cx) continue;
-    const near = b.z - hz - cz, far = b.z + hz + cz;  // where the two boxes touch
-    if (far > land && near < land + v * RACE.rampCarryReact) need = Math.max(need, far + 0.5);
+    if (b.hit || b.smashed) continue;
+    if (Math.abs(b.x - car.x) >= (typeof hx === "function" ? hx(b) : hx) + cx) continue;
+    const s = b.speed || 0, w = v - s;                 // how fast you close on it
+    if (w < 1) continue;                               // never caught in the air
+    const touch = (typeof hz === "function" ? hz(b) : hz) + cz;  // centre gap where the two boxes meet
+    const gap = b.z + s * dt - car.z - w * left;       // how far ahead it is when you come down
+    if (gap > -touch && gap < touch + w * RACE.rampCarryReact) need = Math.max(need, left + (gap + touch + 0.5) / w);
   }
-  if (need <= land) return;
-  const air = (need - car.z) / v + dt, more = air - car.air;
+  if (need <= left) return;
+  const air = need + dt, more = air - car.air;
   if ((car.airCarry || 0) + more > RACE.rampCarryMax) return;
   const u = 1 - car.air / car.airT;                    // how far through the flight
   car.airCarry = (car.airCarry || 0) + more;

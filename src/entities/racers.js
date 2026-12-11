@@ -26,7 +26,7 @@
 import { PHYS, RACE } from "../config.js";
 import { project } from "../road.js";
 import { drawSpriteNN, drawShadowNN, drawCharredNN, rect } from "../render.js";
-import { checkTrafficHit, knockCar } from "./traffic.js";
+import { checkTrafficHit, knockCar, hitHalfX, hitHalfZ } from "./traffic.js";
 import { rampUnder, startJump, updateAir, carryOver, airHeight, airScale } from "./ramps.js";
 import { checkBarrelHit, blowUp, drawFlame, BARREL_HALF_X, BARREL_HALF_Z } from "./cops.js";
 
@@ -367,6 +367,7 @@ export function updateRacers(racers, dt, env) {
     // ── RAMPS: run over one and it flies (nothing on the road touches it) ──
     if (r.air > 0) {
       carryOver(r, env.cops ? env.cops.barrels : null, BARREL_HALF_X, BARREL_HALF_Z, dt);
+      carryOver(r, env.traffic.list, hitHalfX, hitHalfZ, dt);
       updateAir(r, dt);
     }
     else if (env.ramps && rampUnder(env.ramps, r)) startJump(r, r.speed);

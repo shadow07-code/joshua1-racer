@@ -33,6 +33,7 @@ import {
 } from "./entities/player.js";
 import {
   makeTrafficSystem, updateTraffic, drawTraffic, drawNightLights, checkTrafficHit, knockCar, pullSpawnToHorizon,
+  hitHalfX, hitHalfZ,
 } from "./entities/traffic.js";
 import {
   makeRacer, updateRacers, resolveBumps, draftFor, standings, projectedTime, drawRacers, drawRacerLights,
@@ -672,7 +673,7 @@ function copsEnv() {
 }
 
 // Back on the ground after a ramp: a thump, and nitro for the air, more for
-// every car you flew over. (Land ON a car and the next check is a crash.)
+// every car you flew over (one you'd have come down on included: carryOver).
 function landed() {
   const p = g.player, n = p.airOver || 0;
   p.airOver = 0;
@@ -1093,7 +1094,7 @@ function updateRace(dt) {
 
   // ── RAMPS ── run over one and you take off; in the air nothing on the road
   // can touch you, every car that passes under you counts on landing, and a
-  // burning barrel where you'd come down is carried over (carryOver).
+  // car or a burning barrel where you'd come down is carried over (carryOver).
   updateRamps(g.ramps, p.z, g.traffic, g.map, g.race.length);
   if (p.air > 0) {
     for (const c of [...g.traffic.list, ...g.cops.barrels]) {
@@ -1101,6 +1102,7 @@ function updateRace(dt) {
       if (c.z < p.z && c.z > p.z - 10 && Math.abs(c.x - p.x) < 12) { c.flownBy = p; p.airOver = (p.airOver || 0) + 1; }
     }
     carryOver(p, g.cops.barrels, BARREL_HALF_X, BARREL_HALF_Z, dt);
+    carryOver(p, g.traffic.list, hitHalfX, hitHalfZ, dt);
     if (updateAir(p, dt)) landed();
   } else if (!g.finished && rampUnder(g.ramps, p)) {
     startJump(p, p.speed);

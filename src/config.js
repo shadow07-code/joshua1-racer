@@ -270,9 +270,10 @@ export const RACE = {
   // the last rampEndGapM. A jump lasts rampAir s at top speed (x0.5 - x1.3 with
   // speed) and peaks rampHeightPx up, the car rampGrow bigger there. Landing
   // pays rampNitro, plus rampNitroPerCar for every car you flew over.
-  // Coming down ON a burning barrel, or so close before one that it would be
-  // hit within rampCarryReact s of touchdown, the jump carries on past it
-  // (a longer, lower descent), adding at most rampCarryMax s to the flight.
+  // Coming down ON a car or a burning barrel, or so close short of one that
+  // it would be hit within rampCarryReact s of touchdown, the jump carries on
+  // past it (a longer, lower descent), adding at most rampCarryMax s to the
+  // flight.
   rampFirstM: 700,
   rampEvery: [900, 1400],
   rampSpawnAheadM: 200,
