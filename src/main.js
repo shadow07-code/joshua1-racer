@@ -36,7 +36,7 @@ import {
   hitHalfX, hitHalfZ,
 } from "./entities/traffic.js";
 import {
-  makeRacer, updateRacers, resolveBumps, draftFor, standings, projectedTime, drawRacers, drawRacerLights,
+  makeRacer, updateRacers, resolveBumps, draftFor, updateSling, standings, projectedTime, drawRacers, drawRacerLights,
 } from "./entities/racers.js";
 import { RACES, raceById, getCareer, selectRace, recordResult } from "./career.js";
 import { dailyRace, getDaily, recordDaily, shareLine, roadRandom, dayLabel } from "./dailyrace.js";
@@ -251,7 +251,8 @@ function toggleSfx() {
 }
 
 // HAPTICS: a short buzz for the big moments only (a crash, a takedown, a full
-// blast; never the frequent near misses). Phones with the Vibration API only
+// blast, a perfect start, a side-slam; never the frequent near misses). Phones
+// with the Vibration API only
 // (Android; iOS Safari has none): the pause menu's VIBRATE row turns it off,
 // and is hidden where it couldn't do anything.
 let buzzOn = loadToggle(BUZZ_KEY);
@@ -561,6 +562,7 @@ function fireNitro() {
   p.nitro = 0;
   p.boost = RACE.nitroDuration;
   p.blast = true;
+  p.blastExtra = 0;          // near misses can keep it burning (onNearMiss)
   p.nitroHold = false;
   g.nitroOn = true;
   g.nitrosUsed += 1;
@@ -614,6 +616,13 @@ function onNearMiss(tightness, daylight = 99, side = 0) {
   g.chain += 1;
   g.chainTimer = RACE.comboWindow;
   sfxCombo(g.chain);
+  // A near miss during a FULL BLAST keeps it burning, up to blastExtendMax.
+  const p = g.player;
+  if (p.boost > 0 && p.blast && !g.finished) {
+    const add = Math.min(daylight <= RACE.shavePerfectPx ? RACE.blastExtendPerfect : RACE.blastExtendNM,
+      RACE.blastExtendMax - (p.blastExtra || 0));
+    if (add > 0) { p.boost += add; p.blastExtra = (p.blastExtra || 0) + add; sfxNitroCharge(2); }
+  }
   const before = g.player.nitro;
   addNitro(RACE.nitroPerNearMiss * (1 + 0.5 * (tightness || 0)) * (1 + 0.1 * Math.min(5, g.chain - 1)));
   if (before < 0.7 && g.player.nitro >= 0.7 && g.player.nitro < 1) sfxNitroCharge(1);
@@ -622,8 +631,9 @@ function onNearMiss(tightness, daylight = 99, side = 0) {
 // Paint-trading between racers: sparks where they touched; the thud when it's you.
 // A rival you touch is marked: if it hits traffic in the next moments, that's
 // YOUR takedown (rivalCrashed).
-function onBump(a, b) {
+function onBump(a, b, kind) {
   const p = g.player;
+  if (kind === "slam") buzz(25);
   if (a === p) b.youHitAt = g.raceTime;
   else if (b === p) a.youHitAt = g.raceTime;
   const mid = { z: (a.z + b.z) / 2, x: (a.x + b.x) / 2 };
@@ -700,6 +710,7 @@ function takeHit() {
   g.player.boost = 0;                   // ...and puts out a running boost
   g.player.blast = false;
   g.player.nitroHold = false;
+  g.player.sling = 0; g.player.towT = 0; g.player.towOf = null;   // ...and any tow
   // RECOVERY BEAT: the next couple of spawned rows open up, starting at the
   // horizon, so one crash doesn't chain straight into the next.
   if (g.traffic) {
@@ -758,6 +769,7 @@ function crossLine() {
   p.boost = 0;
   p.blast = false;
   p.nitroHold = false;
+  p.sling = 0;
   if (g.nitroOn) { g.nitroOn = false; setEngineNitro(false); }
 }
 
@@ -766,7 +778,41 @@ function beginCountdown() {
   newRaceSetup();
   g.countdownTime = 0;
   g.countdownLastBeep = -1;
+  armStart();
   g.state = STATES.COUNTDOWN;
+}
+
+// THE START: the cars go on the GO beep. A fresh tap right on GO is a PERFECT
+// START (the car leaves the line already rolling); one in the half second
+// before is TOO EARLY! (it bogs). `rel` is the time from GO, negative before
+// it. The first tap in that window decides it; a thumb already down when the
+// count began never counts, nor does a tap earlier in the count.
+function armStart() {
+  const inp = getInput();
+  g.startHeld = inp.steer !== 0 || inp.both;
+  g.startCall = null;
+}
+function watchStart(rel) {
+  if (g.startCall) return;
+  const inp = getInput(), held = inp.steer !== 0 || inp.both;
+  const press = held && !g.startHeld;
+  g.startHeld = held;
+  if (rel > RACE.startLateS) { g.startCall = "none"; return; }
+  if (!press || rel < -RACE.startJumpS) return;
+  const p = g.player;
+  if (rel < -RACE.startEarlyS) {
+    g.startCall = "early";
+    p.bog = RACE.startBogS;
+    callout("TOO EARLY!", 1.0);
+    sfxBump(0);
+  } else {
+    g.startCall = "perfect";
+    if (rel < 0) p.launchKick = RACE.startKick;
+    else p.speed += RACE.startKick;
+    callout("PERFECT START!", 1.2, true);
+    sfxPerfect();
+    buzz(20);
+  }
 }
 
 function beginRace() {
@@ -774,6 +820,9 @@ function beginRace() {
   startEngine();              // safe no-op if already running (e.g. from countdown)
   g.player.raceTime = 0;
   g.raceTime = 0;
+  // A PERFECT START tapped just before GO: off the line already rolling.
+  g.player.speed += g.player.launchKick || 0;
+  g.player.launchKick = 0;
   g.state = STATES.RACE;
 }
 
@@ -990,7 +1039,7 @@ function playAgain() {
   if (g.race) g.raceId = g.race.id;
   beginCountdown();
   // INSTANT RETRY: skip most of the 3-2-1 so a retry starts in ~0.8 s.
-  g.countdownTime = Math.max(0, RACE.countdownSeconds - 0.2);
+  g.countdownTime = Math.max(0, RACE.countdownSeconds - RACE.retryCountS);
   g.countdownLastBeep = Math.floor(g.countdownTime);   // suppress the earlier beeps
 }
 function nextRace() {
@@ -1052,7 +1101,8 @@ function updateCountdown(dt) {
     g.countdownLastBeep = step;
     sfxCountdownBeep(step >= RACE.countdownSeconds);
   }
-  if (g.countdownTime >= RACE.countdownSeconds + 0.6) beginRace();
+  watchStart(g.countdownTime - RACE.countdownSeconds);
+  if (g.countdownTime >= RACE.countdownSeconds) beginRace();     // GO: off the line on the beep
 }
 
 function updateRace(dt) {
@@ -1068,6 +1118,7 @@ function updateRace(dt) {
   if (nitroReady() && consumePress("Enter")) fireNitro();
 
   g.raceTime += dt;
+  if (!g.startCall) watchStart(g.raceTime);
   const p = g.player;
   const field = [p, ...g.racers];
   const racing = field.filter((c) => !c.out);       // a rival that's OUT is a wreck on the verge
@@ -1085,6 +1136,11 @@ function updateRace(dt) {
   // nitro bar fills.
   p.draft = g.finished ? 0 : draftFor(p, racing);
   updatePlayer(p, dt, input, g.map, { onAccelAccent: sfxAccelAccent, onFenceBump: (side) => sfxBump(side * 0.7) });
+  // THE SLINGSHOT: pull out of a tow you've sat in and you carry it past.
+  if (!g.finished && updateSling(p, racing, dt)) {
+    callout("SLINGSHOT!", 1.0, false, 0);
+    sfxWhoosh(1, 0);
+  }
   const speed01 = p.speed / PHYS.maxSpeed;
   setEngine(speed01);
   setMusicTempoFactor(speed01);
@@ -1306,7 +1362,7 @@ function hudData() {
     pct: p.z / L,
     time: g.finished ? p.finishTime : g.raceTime,
     speed: p.speed, lives: p.lives,
-    nitro: p.nitro, boostFrac: p.boost / RACE.nitroDuration, ready: nitroReady(), draft: p.draft || 0,
+    nitro: p.nitro, boostFrac: Math.min(1, p.boost / RACE.nitroDuration), ready: nitroReady(), draft: p.draft || 0,
     holding: !!p.nitroHold, blast: !!p.blast,
     placeFlash: g.placeFlash || 0, placeUp: !!g.placeUp,
     field: g.order.filter((r) => !r.out).map((r) => ({ p: r.z / L, swatch: r.swatch, isPlayer: !!r.isPlayer })),
@@ -1376,7 +1432,7 @@ function render() {
     const t = g.countdownTime;
     const label = t < 1 ? "3" : t < 2 ? "2" : t < 3 ? "1" : "GO!";
     drawCountdown(ctx, label);
-    drawSteerHints(ctx, 1);   // steer-zone ripples — every race
+    drawSteerHints(ctx, 1, true);   // steer-zone ripples and the start tip — every race
     return;
   }
   if (g.state === STATES.RACE || g.state === STATES.PAUSED) {
@@ -1404,6 +1460,8 @@ function render() {
     if (g.biomeBannerTimer > 0) drawBiomeBanner(ctx, g.biomeName, g.biomeBannerTimer, true);
     if (g.shieldMsgTimer > 0) drawShieldMsg(ctx, g.shieldMsg, g.msgGold);
     drawRaceHud(ctx, hudData());
+    // GO! stays up a moment into the race (the cars went on the beep).
+    if (g.state === STATES.RACE && g.raceTime < RACE.goShowS) drawCountdown(ctx, "GO!");
     // Keep the steer-zone ripples for the first moment of the race.
     if (g.state === STATES.RACE && g.raceTime < 1.6) drawSteerHints(ctx, Math.min(1, (1.6 - g.raceTime) / 0.8));
     if (g.wreck > 0) drawWreckFade(ctx, 1 - g.wreck / RACE.wreckSeconds);

@@ -114,6 +114,21 @@ export const PLAYER_Y = Math.round(H * 0.68);
 export const RACE = {
   startLives: 3,
   countdownSeconds: 3,
+  // THE START. The cars go on the GO beep (GO! stays up `goShowS` s into the
+  // race). A fresh tap on GO, from `startEarlyS` s before it to `startLateS`
+  // after, is a PERFECT START: the car leaves the line already doing
+  // `startKick` m/s. A tap in the `startJumpS` s before that is TOO EARLY!:
+  // the car bogs, pulling `startBogAccel` of its launch for `startBogS` s.
+  // Taps earlier in the count don't count. A retry's count starts
+  // `retryCountS` s from GO.
+  goShowS: 0.6,
+  startEarlyS: 0.12,
+  startLateS: 0.22,
+  startJumpS: 0.5,
+  startKick: 5,
+  startBogAccel: 0.3,
+  startBogS: 0.5,
+  retryCountS: 0.8,
   // After player reaches maxSpeed, traffic density scales up by this fraction
   // every densityStepSeconds, compounding — capped so the road never becomes
   // unwinnable.
@@ -195,6 +210,11 @@ export const RACE = {
   nitroHoldDelay: 0.12,
   nitroHoldSeconds: 4,
   blastFactor: 1.22,
+  // A near miss during a FULL BLAST keeps it burning: `blastExtendNM` s more
+  // (a PERFECT, `blastExtendPerfect`), at most `blastExtendMax` s a blast.
+  blastExtendNM: 0.3,
+  blastExtendPerfect: 0.5,
+  blastExtendMax: 2,
   nitroPerNearMiss: 0.14,   // bar per close pass (x up to 1.5 for a tight one)
   nitroDraftRate: 0.22,     // bar per second in a full-strength slipstream
   // SLIPSTREAM (tailgating): tucked in within `draftRange` m behind a racer and
@@ -204,6 +224,13 @@ export const RACE = {
   draftFull: 8,
   draftHalfWidth: 8,
   draftSpeedBonus: 0.04,
+  // THE SLINGSHOT: sat in a racer's wake for `slingTowS` s, pull out of it
+  // yourself (not it pulling away or moving over) and you carry the tow past:
+  // `slingBonus` over top speed for `slingSeconds` s, with nitro's hard kick
+  // to get there. Never on top of nitro. The rivals do it too.
+  slingTowS: 0.7,
+  slingBonus: 0.07,
+  slingSeconds: 1.5,
   aiNitroTrickle: 0.02,     // a rival's bar also fills slowly on its own (/s)...
   aiNitroPerPass: 0.06,     // ...and from each close pass through traffic
   aiBrake: 18,              // m/s^2 a boxed-in rival backs off at
@@ -217,6 +244,14 @@ export const RACE = {
   bumpRearScrub: 0.06,      // rear-ender: the car behind drops to the front car's speed, less this
   bumpPunt: 0.6,            // m/s the car in front is punted
   bumpShovePx: 4,           // side contact: each car knocked this much further apart
+  // THE SIDE-SLAM: the first hit of a contact, you steering into the rival (at
+  // least `slamSteerMin` of full lock), knocks it `slamShovePx` (twice a
+  // bump) and dazes it for `slamDazeS` s: it steers back at `slamSteer` of its
+  // rate. Time it for traffic on its far side: a takedown.
+  slamSteerMin: 0.5,
+  slamShovePx: 8,
+  slamDazeS: 0.45,
+  slamSteer: 0.15,
   bumpSideScrub: 0.02,      // ...losing this fraction of its speed
   firstTrafficZ: 170,       // traffic starts this far up the road, so the launch is clean
   // PACK RACING (racers.js): a rival well behind you pushes on (up to
@@ -254,6 +289,15 @@ export const RACE = {
   grudgeSkill: 0.15,        // a rival you took down drives this much sharper...
   grudgeChaseM: 40,         // ...and, up to this far behind you, moves into your lane to ride your tow
   grudgePassM: 12,          // ...until it's this close: then it goes for the pass
+  // RACING YOU FROM BEHIND: any rival up to `huntM` behind you moves into your
+  // lane when it's clear, to ride your tow (a grudge from grudgeChaseM), and a
+  // full tank waits there. Sat in your tow long enough to slingshot and within
+  // `attackPullM`, it pulls out to pass (as it does when you hold it up); for
+  // `attackFireS` s after, a full tank goes once its new lane is clear. Change
+  // lanes and you break its tow: no slingshot for it.
+  huntM: 30,
+  attackPullM: 14,
+  attackFireS: 1.5,
   blockRangeM: 20,          // BLOCKER: you tuck in this close behind it, gaining...
   blockHoldS: 3,            // ...and it takes your lane and holds it this long
   blockCoolS: 10,           // ...at most once this often

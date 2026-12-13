@@ -111,6 +111,10 @@ export function makeRacer({ id, name, carId, sprite, swatch, z, lane, halfRoad, 
     lean: 0, leanT: 0, leanDir: 0,   // BULLY: 1 the drift-over warning, 2 the lean
     leanCool: 4 + Math.random() * 4,
     tuckCool: 0,                     // CLOSER: until it may hunt another tow
+    attackT: 0,                      // pulled out to pass you: s its full tank may go
+    daze: 0,                         // SIDE-SLAMMED: s it steers back only slowly
+    sling: 0,                        // s of a SLINGSHOT left (out of a tow: updateSling)
+    towT: 0, towOf: null, towX: 0, towOX: 0,   // the wake it's in, and for how long
     launch: 0.08 + (1 - skill) * 0.25 + Math.random() * 0.15,   // reaction at GO (s)
     think: Math.random() * 0.2,      // seconds to the next lane decision
     lift: 0,                         // > 0: easing off behind a blocked lane
@@ -201,10 +205,23 @@ function decide(r, env, all) {
   };
   const p = env.player, half = env.map.roadHalfWidth;
   const pl = laneOf(p.x, half), pdz = p.z - r.z;      // your lane; how far ahead of it you are
-  // GRUDGE: you took it down and it wants you back. Close behind you it moves
-  // into your lane and rides your tow (the slipstream fills its tank) until
-  // it's near enough to go for the pass.
-  if (r.grudge && !p.finished && pdz > RACE.grudgePassM && pdz <= RACE.grudgeChaseM) {
+  // THE ATTACK: it has sat in your tow long enough to slingshot, and it's
+  // close: it pulls out to pass, to the side with more room (with neither
+  // clear far enough, it stays put). Its full tank goes once it's out.
+  if (!p.finished && r.towOf === p && r.towT >= RACE.slingTowS && pdz > 0 && pdz <= RACE.attackPullM) {
+    let to = -1, room = look;
+    for (const l of [cur - 1, cur + 1]) {
+      if (l < 0 || l >= LANES || clear[l].d < room) continue;
+      to = l; room = clear[l].d;
+    }
+    if (to >= 0) { r.lane = to; r.lift = 0; r.attackT = RACE.attackFireS; return; }
+  }
+  // RACING YOU FROM BEHIND: up to RACE.huntM back (a GRUDGE, after your
+  // takedown: grudgeChaseM) it moves into your lane when that's clear and
+  // rides your tow (the slipstream fills its tank) until it's near enough to
+  // go for the pass.
+  const huntM = r.grudge ? RACE.grudgeChaseM : RACE.huntM;
+  if (!p.finished && pdz > RACE.grudgePassM && pdz <= huntM) {
     if (cur === pl ? trafficFrom(r.z, cur, env, look + 40) >= look
                    : reach(pl) && trafficFrom(r.z, pl, env, look + 40) >= look) {
       r.lane = pl; r.lift = 0;
@@ -251,8 +268,10 @@ function decide(r, env, all) {
     const score = d - 6 * Math.abs(l - cur) - 0.5 * Math.abs(l - 2);
     if (score > bestScore + 4) { bestLane = l; bestScore = score; }
   }
-  if (bestLane !== cur) r.lane = bestLane;
-  else if (here.blocker) r.lift = Math.max(0, here.blocker.speed - 1);   // boxed in: back off
+  if (bestLane !== cur) {
+    r.lane = bestLane;
+    if (here.blocker === p) r.attackT = RACE.attackFireS;               // going round YOU: an attack
+  } else if (here.blocker) r.lift = Math.max(0, here.blocker.speed - 1);   // boxed in: back off
 }
 
 // BULLY: alongside you it drifts over for half a second (the warning), then
@@ -266,7 +285,7 @@ function updateLean(r, dt, env) {
   const dz = p.z - r.z, dx = p.x - r.x, dir = Math.sign(dx) || 1;
   const alongside = Math.abs(dz) < 2 * HALF_Z + 2 && Math.abs(dx) > 2 * HALF_X - 1 && Math.abs(dx) < laneW(half) * 1.4;
   const last = (env.raceLen - p.z) / Math.max(10, p.speed) < RACE.bullyQuietS;
-  const ok = alongside && !p.finished && !(p.invuln > 0) && !(r.invuln > 0) && !r.knock && (!last || r.grudge)
+  const ok = alongside && !p.finished && !(p.invuln > 0) && !(r.invuln > 0) && !r.knock && !(r.daze > 0) && (!last || r.grudge)
     && escapeOpen(env, [laneOf(p.x, half) + dir]);
   if (r.lean) {
     if (!ok || dir !== r.leanDir) { r.lean = 0; return; }
@@ -293,7 +312,7 @@ export function updateRacers(racers, dt, env) {
   for (const r of racers) {
     if (r.out) { updateOut(r, dt, half); continue; }
     if (r.bandOff > 0) r.bandOff = Math.max(0, r.bandOff - dt);
-    for (const k of ["holdT", "blockCool", "tuckCool"]) if (r[k] > 0) r[k] = Math.max(0, r[k] - dt);
+    for (const k of ["holdT", "blockCool", "tuckCool", "attackT", "daze"]) if (r[k] > 0) r[k] = Math.max(0, r[k] - dt);
     // Its form: skill swings round its base over a ~100 s cycle (by its
     // temperament's swing), and a grudge sharpens it.
     const T = TEMPERS[r.temper] || TEMPERS.ace;
@@ -308,10 +327,11 @@ export function updateRacers(racers, dt, env) {
     }
     if (r.temper === "bully") updateLean(r, dt, env);
     // A shove (contact) plays out while it fights back toward its line at
-    // reduced steer — so leaning on a rival is a contest, not a bulldozing. A
+    // reduced steer — so leaning on a rival is a contest, not a bulldozing.
+    // SLAMMED, it's dazed for a moment and barely steers back at all. A
     // BULLY's warning is a slow drift your way; its lean steers into you.
     let tx = laneX(r.lane, half);
-    let rate = 70 * (0.85 + 0.3 * r.skillNow) * (r.knock ? RACE.aiShovedSteer : 1);
+    let rate = 70 * (0.85 + 0.3 * r.skillNow) * (r.daze > 0 ? RACE.slamSteer : r.knock ? RACE.aiShovedSteer : 1);
     if (r.lean === 1) { tx += r.leanDir * RACE.bullyWarnPx; rate = 1.2 * RACE.bullyWarnPx / RACE.bullyWarnS; }
     else if (r.lean === 2) tx = env.player.x - r.leanDir * (2 * HALF_X - 1.5);
     const steer = rate * dt;
@@ -324,8 +344,9 @@ export function updateRacers(racers, dt, env) {
     }
     r.x = Math.max(-(half - HALF_X), Math.min(half - HALF_X, r.x));
 
-    // ── Slipstream: tucked in behind another racer ──
+    // ── Slipstream: tucked in behind another racer (and the SLINGSHOT out) ──
     r.draft = draftFor(r, all);
+    updateSling(r, all, dt);
 
     // ── Nitro: fills from the slipstream, close passes and a slow trickle ──
     if (r.boost > 0) r.boost = Math.max(0, r.boost - dt);
@@ -333,7 +354,10 @@ export function updateRacers(racers, dt, env) {
       r.nitro = Math.min(1, r.nitro + dt * (RACE.nitroDraftRate * r.draft + RACE.aiNitroTrickle));
       // (a CLOSER sits on a full tank until the last kilometre)
       const saving = r.temper === "closer" && r.z < env.raceLen - RACE.closerFromM;
-      if (r.nitro >= 1 && !saving && laneClear(r, r.lane, env, all, 70).d > 60) {
+      // (close behind you, it waits to ATTACK: pulling out to pass you)
+      const ahead = env.player.z - r.z;
+      const stalking = !env.player.finished && ahead > 0 && ahead <= RACE.huntM && !(r.attackT > 0);
+      if (r.nitro >= 1 && !saving && !stalking && laneClear(r, r.lane, env, all, 70).d > 60) {
         r.nitro = 0;
         r.boost = RACE.nitroDuration;
       }
@@ -360,8 +384,9 @@ export function updateRacers(racers, dt, env) {
     let top = PHYS.maxSpeed * r.pace * (1 - RACE.barrelDamage * r.damage) * band * (unseen ? 0.985 : 1);
     top *= 1 + RACE.draftSpeedBonus * r.draft;
     if (r.boost > 0) top *= PHYS.boostFactor;
+    else if (r.sling > 0) top *= 1 + RACE.slingBonus;
     if (r.lift > 0) top = Math.min(top, r.lift);
-    if (r.speed < top) r.speed = Math.min(top, r.speed + carAccel(r.speed, PHYS.maxSpeed * r.pace, r.boost > 0) * dt);
+    if (r.speed < top) r.speed = Math.min(top, r.speed + carAccel(r.speed, PHYS.maxSpeed * r.pace, r.boost > 0 || r.sling > 0) * dt);
     else r.speed = Math.max(top, r.speed - (r.lift > 0 ? RACE.aiBrake : PHYS.drag) * dt);
     r.z += r.speed * dt;
     // ── RAMPS: run over one and it flies (nothing on the road touches it) ──
@@ -396,6 +421,7 @@ export function updateRacers(racers, dt, env) {
         r.speed *= barrel ? RACE.barrelHitKeep : 0.45;
         r.invuln = 1.4;
         r.boost = 0;
+        r.sling = 0; r.towT = 0; r.towOf = null;
         r.crashes++;
         r.bandOff = barrel ? RACE.barrelBandOff : RACE.bandCrashOff;
         const side = r.x > hit.x ? 1 : -1;
@@ -414,7 +440,8 @@ export function updateRacers(racers, dt, env) {
 // OUT of the race: a DNF. It stops racing (nothing touches it, it touches
 // nothing) and coasts to a stop on the nearer verge, off the tarmac, burning.
 function knockOut(r) {
-  Object.assign(r, { out: true, boost: 0, nitro: 0, lean: 0, lift: 0, knock: 0, invuln: 0, draft: 0, band: 1 });
+  Object.assign(r, { out: true, boost: 0, nitro: 0, lean: 0, lift: 0, knock: 0, invuln: 0, draft: 0, band: 1,
+    sling: 0, towT: 0, towOf: null, attackT: 0, daze: 0 });
 }
 function updateOut(r, dt, half) {
   r.speed = Math.max(0, r.speed - RACE.outBrake * dt);
@@ -482,12 +509,18 @@ export function resolveBumps(all, onBump, halfRoad = Infinity, dt = 1 / 60) {
         b.x = onRoad(b.x + dir * (want - movedA));
         if (Math.abs(b.x - a.x) < 2 * HALF_X) a.x = onRoad(b.x - dir * (2 * HALF_X + 0.01));   // b was pinned
         if (impact) {
-          // A BULLY's lean moves you less than a shove you start yourself.
-          shove(a, -dir * (a.isPlayer && b.lean === 2 ? RACE.bullyShovePx : RACE.bumpShovePx));
-          shove(b, dir * (b.isPlayer && a.lean === 2 ? RACE.bullyShovePx : RACE.bumpShovePx));
+          // A SIDE-SLAM: the first hit of a contact, with YOU steering into
+          // it, knocks a rival twice as far and dazes it; ram on while it's
+          // still dazed and those are plain bumps. A BULLY's lean moves you
+          // less than a shove you start yourself.
+          const slamA = fresh && slams(a, dir) && !(b.daze > 0), slamB = fresh && slams(b, -dir) && !(a.daze > 0);
+          shove(a, -dir * (slamB ? RACE.slamShovePx : a.isPlayer && b.lean === 2 ? RACE.bullyShovePx : RACE.bumpShovePx));
+          shove(b, dir * (slamA ? RACE.slamShovePx : b.isPlayer && a.lean === 2 ? RACE.bullyShovePx : RACE.bumpShovePx));
+          if (slamA) b.daze = RACE.slamDazeS;
+          if (slamB) a.daze = RACE.slamDazeS;
           a.speed *= 1 - RACE.bumpSideScrub;
           b.speed *= 1 - RACE.bumpSideScrub;
-          onBump && onBump(a, b, fresh ? "side" : "grind");
+          onBump && onBump(a, b, slamA || slamB ? "slam" : fresh ? "side" : "grind");
         }
         if (a.lean === 2) a.lean = 0;                         // it made its contact
         if (b.lean === 2) b.lean = 0;
@@ -495,6 +528,8 @@ export function resolveBumps(all, onBump, halfRoad = Infinity, dt = 1 / 60) {
     }
   }
 }
+// You, steering hard toward `dir` (+1 = right): a SIDE-SLAM on a rival there.
+const slams = (o, dir) => !!o.isPlayer && Math.sign(o.steerEased || 0) === dir && Math.abs(o.steerEased) >= RACE.slamSteerMin;
 function shove(o, px) {
   if (o.isPlayer) o.bounce = (o.bounce || 0) + px;
   else o.knock = (o.knock || 0) + px;
@@ -512,6 +547,41 @@ export function draftFor(me, all) {
     s = Math.max(s, clamp01((RACE.draftRange - dz) / (RACE.draftRange - RACE.draftFull)));
   }
   return s;
+}
+
+// The racer whose wake `me` is in (its slipstream's reach, right up to its
+// bumper), or null.
+export function wakeOf(me, all) {
+  let best = null, bz = Infinity;
+  for (const o of all) {
+    if (o === me || o.out) continue;
+    const dz = o.z - me.z;
+    if (dz <= HALF_Z || dz > RACE.draftRange || Math.abs(o.x - me.x) > RACE.draftHalfWidth) continue;
+    if (dz < bz) { bz = dz; best = o; }
+  }
+  return best;
+}
+
+// THE SLINGSHOT, for you and the rivals alike: sat in a racer's wake for
+// RACE.slingTowS, pull out of it and you carry the tow past it (c.sling s of
+// a lift: player.js, updateRacers). Only when YOU move out of it: if it pulls
+// away, or moves over and leaves you, the tow is simply over. Call once a
+// frame after the car has moved; true on the frame one fires.
+export function updateSling(c, all, dt) {
+  if (c.sling > 0) c.sling = Math.max(0, c.sling - dt);
+  const o = wakeOf(c, all);
+  if (o) {
+    if (o !== c.towOf) { c.towOf = o; c.towT = 0; }
+    c.towT += dt;
+    c.towX = c.x; c.towOX = o.x;
+    return false;
+  }
+  const lead = c.towOf, ready = c.towT >= RACE.slingTowS;
+  c.towOf = null; c.towT = 0;
+  if (!ready || !lead || lead.out || lead.z - c.z > RACE.draftRange) return false;
+  if (Math.abs(c.x - c.towX) <= Math.abs(lead.x - c.towOX)) return false;   // it moved, not you
+  c.sling = RACE.slingSeconds;
+  return true;
 }
 
 // The running order: finishers by finish time, then everyone else by

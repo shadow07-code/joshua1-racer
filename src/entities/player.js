@@ -24,6 +24,11 @@ export function makePlayer() {
     _both: false,    // both sides were held last frame (steer-ease exit)
     nitro: 0,        // the nitro bar, 0..1 (fills from near misses + the slipstream)
     draft: 0,        // slipstream strength this frame, 0..1 (set by main.js)
+    sling: 0,        // seconds of a SLINGSHOT left (pulled out of a tow: racers.updateSling)
+    towT: 0, towOf: null, towX: 0, towOX: 0,   // the wake you're in, and for how long
+    launchKick: 0,   // a PERFECT START tapped before GO: the speed you leave the line at
+    bog: 0,          // seconds left of a jump start's bog
+    rolling: false,  // off the grid (from then on there's a crawl minimum)
     isPlayer: true,  // racers.js shoves you through `bounce`, a rival through `knock`
     finished: false, finishTime: 0,
     slip: 0,         // seconds of slip remaining (reverses steering)
@@ -45,7 +50,8 @@ export function updatePlayer(p, dt, input, map, callbacks) {
   p.raceTime += dt;
 
   // Target speed: top speed, lifted a little by the slipstream (p.draft, set by
-  // main.js) and a lot by nitrous (p.boost seconds left). Off the line the car
+  // main.js), a lot by nitrous (p.boost seconds left), or for a moment by a
+  // SLINGSHOT out of a tow (p.sling, never on top of nitro). Off the line the car
   // pulls hard and tails off toward the top (carAccel — the rivals use the same
   // curve); above the target (a boost just ended, a bump punted it) it eases
   // back down on drag rather than snapping.
@@ -57,13 +63,21 @@ export function updatePlayer(p, dt, input, map, callbacks) {
     if (p.boost === 0) p.blast = false;
   } else if (p.nitroHold) {
     target *= PHYS.boostFactor;
+  } else if (p.sling > 0) {
+    target *= 1 + RACE.slingBonus;
   }
+  // A jump start bogs the car off the line (main.js watchStart).
+  let accel = carAccel(p.speed, PHYS.maxSpeed, boosting || p.sling > 0);
+  if (p.bog > 0) { accel *= RACE.startBogAccel; p.bog = Math.max(0, p.bog - dt); }
   if (p.speed < target) {
-    p.speed = Math.min(target, p.speed + carAccel(p.speed, PHYS.maxSpeed, boosting) * dt);
+    p.speed = Math.min(target, p.speed + accel * dt);
   } else if (p.speed > target) {
     p.speed = Math.max(target, p.speed - PHYS.drag * dt);
   }
-  if (p.speed < 4) p.speed = 4;     // never fully stop — always a slow crawl minimum
+  // Off the grid from a standstill, like everyone else; once rolling, never
+  // fully stopped again (a slow crawl minimum).
+  if (p.speed >= 4) p.rolling = true;
+  else if (p.rolling) p.speed = 4;
 
   // Threshold-crossing accent.
   const tier =

@@ -357,8 +357,8 @@ const car = (dz, dx, speed = 15) => {
   H.key("ArrowRight"); H.run(0.15); H.key("ArrowRight", "keyup");
   const touched = g.raceTime - (v.youHitAt ?? -99) < 0.3;
   car(v.z - q.z + 1.5, v.x - q.x, 5);
-  const t0 = g.takedowns;
-  until(() => v.crashes > 0, 30);
+  const t0 = g.takedowns, k0 = v.crashes;        // (it may have crashed on its own already)
+  until(() => v.crashes > k0, 30);
   add("H4 shove a rival into traffic: TAKEDOWN!, and a slug of nitro", touched && g.takedowns === t0 + 1 && g.shieldMsg === "TAKEDOWN!" && q.nitro >= RACE.takedownNitro - 1e-9,
     `touched ${touched}, takedowns ${g.takedowns}, msg ${g.shieldMsg}, tank ${q.nitro.toFixed(2)}`);
   // A rival that crashes on its own is no takedown.
@@ -573,8 +573,8 @@ const car = (dz, dx, speed = 15) => {
   Object.assign(v, { lane: 2, x: laneX(2, half) + 2 * HALF_X + 0.5, z: q.z, speed: q.speed, think: 9, knock: 0, boost: 0, invuln: 0 });
   H.key("ArrowRight"); H.run(0.15); H.key("ArrowRight", "keyup");
   car(v.z - q.z + 1.5, v.x - q.x, 5);
-  const b0 = buzzes.length, t0 = g.takedowns;
-  until(() => v.crashes > 0, 30);
+  const b0 = buzzes.length, t0 = g.takedowns, k0 = v.crashes;
+  until(() => v.crashes > k0, 30);
   const tdBuzz = buzzes.slice(b0).find((b) => Array.isArray(b));
   add("J9 a takedown buzzes a double pulse", g.takedowns === t0 + 1 && !!tdBuzz, `takedowns ${g.takedowns - t0}, ${JSON.stringify(buzzes.slice(b0))}`);
   delete navigator.vibrate;

@@ -482,9 +482,12 @@ export function drawSteerZones(ctx, { leftLit = true, rightLit = true, pulse = t
 // `vis` at race start. Bold orange, big arrows.
 // On the grid it's just the arrows (no orange tint), so the cars lined up
 // beside you stay in view — plus the one other control: nitro.
-export function drawSteerHints(ctx, vis = 1) {
+// On the grid (`startTip`) it also says how to get a PERFECT START.
+export function drawSteerHints(ctx, vis = 1, startTip = false) {
   drawSteerZones(ctx, { leftLit: true, rightLit: true, pulse: true, vis, tint: false });
-  if (vis >= 0.4) labelCentered(ctx, "HOLD BOTH: NITRO", W / 2, COUNTDOWN_CY + 35, 13);
+  if (vis < 0.4) return;
+  labelCentered(ctx, "HOLD BOTH: NITRO", W / 2, COUNTDOWN_CY + 35, 13);
+  if (startTip) labelCentered(ctx, "TAP ON GO!", W / 2, COUNTDOWN_CY + 43, 5);
 }
 
 // First-run interactive tutorial overlay, drawn over a live road backdrop (the
