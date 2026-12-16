@@ -58,6 +58,13 @@ export const PALETTE = [
   "#0F4A8C", // 49 bridge water
   "#8E8C9C", // 50 bridge deck edge
   "#3D4A7C", // 51 distance haze (dusk air)
+  // ── Roadside foliage (2026-12-16): one shaded ramp for every tree, palm and
+  // bush, lit from the top-left like the cars. ──
+  "#16351F", // 52 foliage outline
+  "#2C6630", // 53 foliage shade
+  "#4E9638", // 54 foliage mid
+  "#86C64B", // 55 foliage lit
+  "#C6E87A", // 56 foliage glint
 ];
 
 // Logical canvas. Width is fixed (gameplay is tuned around a 160-wide field);

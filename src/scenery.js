@@ -1,5 +1,5 @@
 // Roadside scenery — trees / palms / rocks / lamps. Decorative only.
-import { drawSprite } from "./render.js";
+import { drawSpriteNN, drawShadowNN } from "./render.js";
 import { distToY } from "./road.js";
 import {
   SPR_TREE, SPR_PINE, SPR_PALM, SPR_BUSH, SPR_ROCK_SCEN, SPR_LAMP,
@@ -7,15 +7,17 @@ import {
 } from "./sprites.js";
 import { W, H } from "./config.js";
 
+// `reach`: how far each one's shadow falls, in car-shadow lengths. The taller
+// the thing, the longer its shadow under the low sun.
 const SPRITES = {
-  tree: { sprite: SPR_TREE,      w: 14, h: 16, halfX: 7, halfZ: 8 },
-  pine: { sprite: SPR_PINE,      w: 14, h: 16, halfX: 7, halfZ: 8 },
-  palm: { sprite: SPR_PALM,      w: 14, h: 22, halfX: 7, halfZ: 11 },
-  bush: { sprite: SPR_BUSH,      w: 8,  h: 6,  halfX: 4, halfZ: 3 },
-  rock: { sprite: SPR_ROCK_SCEN, w: 9,  h: 5,  halfX: 4, halfZ: 2 },
-  lamp: { sprite: SPR_LAMP,      w: 8,  h: 15, halfX: 4, halfZ: 7 },
-  building:  { sprite: SPR_BUILDING,  w: 14, h: 30, halfX: 7, halfZ: 15 },
-  building2: { sprite: SPR_BUILDING2, w: 11, h: 22, halfX: 5, halfZ: 11 },
+  tree: { sprite: SPR_TREE,      w: 14, h: 16, halfX: 7, halfZ: 8,  reach: 2 },
+  pine: { sprite: SPR_PINE,      w: 14, h: 16, halfX: 7, halfZ: 8,  reach: 2 },
+  palm: { sprite: SPR_PALM,      w: 14, h: 22, halfX: 7, halfZ: 11, reach: 3 },
+  bush: { sprite: SPR_BUSH,      w: 8,  h: 6,  halfX: 4, halfZ: 3,  reach: 1 },
+  rock: { sprite: SPR_ROCK_SCEN, w: 9,  h: 5,  halfX: 4, halfZ: 2,  reach: 1 },
+  lamp: { sprite: SPR_LAMP,      w: 8,  h: 15, halfX: 4, halfZ: 7,  reach: 3 },
+  building:  { sprite: SPR_BUILDING,  w: 14, h: 30, halfX: 7, halfZ: 15, reach: 3 },
+  building2: { sprite: SPR_BUILDING2, w: 11, h: 22, halfX: 5, halfZ: 11, reach: 2 },
 };
 
 export function makeScenerySystem() {
@@ -57,16 +59,22 @@ export function updateScenery(sys, playerZ, map, dt, spawnPerMeter, speed01 = 0,
 }
 
 export function drawScenery(ctx, sys, map, playerZ) {
-  // Back-to-front
-  for (let i = sys.list.length - 1; i >= 0; i--) {
-    const s = sys.list[i];
-    const dist = s.z - playerZ;
-    if (dist > 110) continue;                 // not in view yet (too far ahead)
-    const sy = distToY(dist);
-    if (sy > H + 28) continue;                // fully scrolled off the bottom
-    const def = SPRITES[s.kind];
-    if (!def) continue;
-    const screenCx = W / 2 + map.biasX;
-    drawSprite(ctx, def.sprite, (screenCx + s.x - def.halfX) | 0, (sy - def.halfZ) | 0);
+  const screenCx = W / 2 + map.biasX;
+  // Two passes: every shadow first, then every object back-to-front, so the
+  // shadows lie on the ground under everything (a far tree's shadow never
+  // darkens a nearer tree). A shadow travels with its object.
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = sys.list.length - 1; i >= 0; i--) {
+      const s = sys.list[i];
+      const dist = s.z - playerZ;
+      if (dist > 110) continue;                 // not in view yet (too far ahead)
+      const sy = distToY(dist);
+      if (sy > H + 28) continue;                // fully scrolled off the bottom
+      const def = SPRITES[s.kind];
+      if (!def) continue;
+      const x = (screenCx + s.x - def.halfX) | 0, y = (sy - def.halfZ) | 0;
+      if (pass === 0) drawShadowNN(ctx, def.sprite, x, y, 1, def.reach);
+      else drawSpriteNN(ctx, def.sprite, x, y);
+    }
   }
 }

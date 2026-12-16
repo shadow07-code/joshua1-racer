@@ -278,9 +278,9 @@ export function drawNightShade(ctx, ns, beam) {
 // there a car just sits on a soft contact shadow directly beneath it. A biome
 // change is masked by the zone flash, so the switch never shows.
 export function sunShadow(biome, ns) {
-  if (biome && biome.name === "TUNNEL") return { ox: 0, oy: 1, alpha: 0.26 };
+  if (biome && biome.name === "TUNNEL") return { ox: 0, oy: 1, alpha: 0.26, overhead: true };
   const dark = ns ? ns.dark : 0;
-  return { ox: 1, oy: 2, alpha: 0.30 * (1 - 0.6 * dark) };
+  return { ox: 1, oy: 2, alpha: 0.30 * (1 - 0.6 * dark), overhead: false };
 }
 
 export function project(map, playerZ, _x, entity) {

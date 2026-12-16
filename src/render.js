@@ -101,8 +101,9 @@ export function drawSpriteNN(ctx, sprite, dx, dy, factor = 1) {
 // under the bumper; it grounded a car but gave it no volume.
 //
 // main.js sets SUN once per frame (road.js sunShadow): a directional drop
-// outdoors by day, tucked under the car as a contact shadow in the tunnel.
-export const SUN = { ox: 1, oy: 2, alpha: 0.30 };
+// outdoors by day, tucked under the car as a contact shadow in the tunnel,
+// whose lights are overhead.
+export const SUN = { ox: 1, oy: 2, alpha: 0.30, overhead: false };
 const _shadowCache = new Map();
 function shadowToCanvas(sprite) {
   let cv = _shadowCache.get(sprite);
@@ -122,15 +123,19 @@ function shadowToCanvas(sprite) {
   return cv;
 }
 // Same arguments as drawSpriteNN, so a caller passes exactly what it blits.
-export function drawShadowNN(ctx, sprite, dx, dy, factor = 1) {
+// `reach` stretches the drop for something taller than a car (a lamp post or
+// a building throws a longer shadow under the low sun); an overhead light
+// keeps every shadow tucked underneath.
+export function drawShadowNN(ctx, sprite, dx, dy, factor = 1, reach = 1) {
   if (!(SUN.alpha > 0)) return;
   const cv = shadowToCanvas(sprite);
   const w = Math.max(1, Math.round(cv.width * factor));
   const h = Math.max(1, Math.round(cv.height * factor));
+  const k = SUN.overhead ? 1 : reach;
   const prev = ctx.imageSmoothingEnabled;
   ctx.imageSmoothingEnabled = false;
   ctx.globalAlpha = SUN.alpha;
-  ctx.drawImage(cv, Math.round(dx) + SUN.ox, Math.round(dy) + SUN.oy, w, h);
+  ctx.drawImage(cv, Math.round(dx) + SUN.ox * k, Math.round(dy) + SUN.oy * k, w, h);
   ctx.globalAlpha = 1;
   ctx.imageSmoothingEnabled = prev;
 }

@@ -606,129 +606,159 @@ export function oncomingSkin(skin) {
 export const ONCOMING_SKINS = TRAFFIC_SKINS.slice(0, 6);
 
 // ─── Scenery ──────────────────────────────────────────────────────────────────
-export const SPR_TREE = [
-  [_,_,_,_,11,11,11,11,_,_,_,_,_,_],
-  [_,_,_,11,20,20,20,20,11,_,_,_,_,_],
-  [_,_,11,20,20,10,20,20,20,11,_,_,_,_],
-  [_,11,20,20,10,10,10,20,20,20,11,_,_,_],
-  [_,11,20,10,10,20,20,10,20,20,11,_,_,_],
-  [11,20,20,10,20,20,20,20,10,20,20,11,_,_],
-  [11,20,10,20,20,20,20,20,20,10,20,11,_,_],
-  [11,20,20,20,20,20,20,20,20,20,20,11,_,_],
-  [_,11,20,20,20,20,20,20,20,20,11,_,_,_],
-  [_,_,11,20,20,20,20,20,20,11,_,_,_,_],
-  [_,_,_,11,11,20,20,11,11,_,_,_,_,_],
-  [_,_,_,_,_,18,18,_,_,_,_,_,_,_],
-  [_,_,_,_,_,18,19,_,_,_,_,_,_,_],
-  [_,_,_,_,19,18,18,19,_,_,_,_,_,_],
-  [_,_,_,19,19,18,18,19,19,_,_,_,_,_],
-  [_,_,_,_,_,_,_,_,_,_,_,_,_,_],
-];
+// Drawn from letter rows, one letter per pixel ("." is clear), so the shading
+// can be read straight off the page. Everything is lit from the top-left like
+// the cars: the upper-left of a canopy, a rock or a roof catches the light, the
+// lower-right falls into shade, and scenery.js drops each one's shadow down and
+// to the right.
+const SCENE_KEY = {
+  D: 52, S: 53, M: 54, L: 55, G: 56,   // foliage: outline, shade, mid, lit, glint
+  t: 18, b: 19,                        // bark: lit, shaded
+  w: 1, l: 2, g: 3, k: 4, n: 34,       // white, the greys, near-black
+  e: 50, a: 44, z: 26,                 // steel, slate, dusk grey
+  y: 5,                                // lamp gold
+};
+function fromRows(rows) {
+  return rows.map((r) => [...r].map((ch) => (ch === "." ? _ : SCENE_KEY[ch])));
+}
 
-// Tall pine (city alt)
-export const SPR_PINE = [
-  [_,_,_,_,11,_,_,_,_,_,_,_,_,_],
-  [_,_,_,11,20,11,_,_,_,_,_,_,_,_],
-  [_,_,11,20,20,20,11,_,_,_,_,_,_,_],
-  [_,11,20,20,10,20,20,11,_,_,_,_,_,_],
-  [_,_,_,11,20,11,_,_,_,_,_,_,_,_],
-  [_,_,11,20,20,20,11,_,_,_,_,_,_,_],
-  [_,11,20,10,10,20,20,11,_,_,_,_,_,_],
-  [11,20,20,10,20,10,20,20,11,_,_,_,_,_],
-  [_,_,_,11,20,11,_,_,_,_,_,_,_,_],
-  [_,11,20,20,20,20,20,11,_,_,_,_,_,_],
-  [11,20,10,20,20,20,10,20,11,_,_,_,_,_],
-  [11,20,20,20,20,20,20,20,11,_,_,_,_,_],
-  [_,11,11,20,20,20,11,11,_,_,_,_,_,_],
-  [_,_,_,18,19,18,_,_,_,_,_,_,_,_],
-  [_,_,_,18,18,18,_,_,_,_,_,_,_,_],
-  [_,_,_,18,19,18,_,_,_,_,_,_,_,_],
-];
+// Round-canopied tree (city)
+export const SPR_TREE = fromRows([
+  "....DDDD......",
+  "..DDLLMMDD....",
+  ".DLLGLMMMSD...",
+  ".DLGLLMMMSSD..",
+  "DLLLMMMMSMSD..",
+  "DLLMMMSMMSSD..",
+  "DMLMMSSMMSSD..",
+  "DMMMMSMMSSSD..",
+  ".DMMSSSSSSD...",
+  ".DSMSSSSSSD...",
+  "..DDSSSSDD....",
+  ".....tb.......",
+  ".....tb.......",
+  "....btbb......",
+  "..............",
+  "..............",
+]);
 
-export const SPR_PALM = [
-  [_,_,_,_,11,11,_,_,_,_,_,_,_,_],
-  [_,_,11,11,20,11,11,11,_,_,_,_,_,_],
-  [_,11,20,20,10,20,20,11,_,_,_,_,_,_],
-  [11,20,20,10,10,10,20,11,11,_,_,_,_,_],
-  [11,20,10,10,5,10,10,20,20,11,_,_,_,_],
-  [_,11,20,10,10,10,20,20,11,_,_,_,_,_],
-  [_,_,11,20,10,18,18,11,_,_,_,_,_,_],
-  [_,_,_,_,18,18,18,_,_,_,_,_,_,_],
-  [_,_,_,_,18,19,18,_,_,_,_,_,_,_],
-  [_,_,_,_,18,18,19,_,_,_,_,_,_,_],
-  [_,_,_,_,18,18,19,_,_,_,_,_,_,_],
-  [_,_,_,_,19,18,18,_,_,_,_,_,_,_],
-  [_,_,_,_,18,19,18,_,_,_,_,_,_,_],
-  [_,_,_,_,18,18,19,_,_,_,_,_,_,_],
-  [_,_,_,_,19,18,18,_,_,_,_,_,_,_],
-  [_,_,_,_,18,18,19,_,_,_,_,_,_,_],
-  [_,_,_,_,18,19,18,_,_,_,_,_,_,_],
-  [_,_,_,_,18,18,18,_,_,_,_,_,_,_],
-  [_,_,_,19,18,19,18,19,_,_,_,_,_,_],
-  [_,_,19,19,18,18,18,19,19,_,_,_,_,_],
-  [_,_,_,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,_,_,_,_,_,_,_,_,_,_,_,_],
-];
+// Tall pine (city alt): three tiers, each lit on its left
+export const SPR_PINE = fromRows([
+  "....D.........",
+  "...DLD........",
+  "..DLLSD.......",
+  ".DLMMSSD......",
+  "DDLMMSSDD.....",
+  "..DLMSSD......",
+  ".DLLMMSSD.....",
+  "DLLMMMSSSD....",
+  "DDDLMSSDDD....",
+  ".DLLMMMSSD....",
+  "DLLMMMMSSSD...",
+  "DLMMMMSSSSD...",
+  ".DDSSSSSSDD...",
+  "....tb........",
+  "....tb........",
+  "...bbbb.......",
+]);
 
-// City buildings — generated office towers with lit/unlit window grids. Used as
-// roadside scenery so the highway reads as an actual city skyline.
-function makeBuilding(w, h, bodyIdx, litIdx) {
+// Palm (coast): a crown of fronds on a ringed trunk
+export const SPR_PALM = fromRows([
+  "..DD......DD..",
+  ".DLLD....DLLD.",
+  "DLMMLD..DLMMSD",
+  ".DDMMLDDLMMSD.",
+  "...DDMMLMMDD..",
+  ".DDDLMbbMSDDD.",
+  "DLLMMSbtSMMSSD",
+  "DMSDD.tb.DDSMD",
+  "DD....tb....DD",
+  "......bb......",
+  "......tb......",
+  "......tb......",
+  "......bb......",
+  "......tb......",
+  "......tb......",
+  "......bb......",
+  "......tb......",
+  "......tb......",
+  ".....btbb.....",
+  "....bb..bb....",
+  "..............",
+  "..............",
+]);
+
+// City blocks seen from above at a slant: a flat roof (its parapet lit along
+// the top and left, shaded along the bottom and right, with a few rooftop
+// units), then the street face below it, in the roof's shadow, with its
+// window grid. `c` names the colours; each unit is [x, y, w, h] on the roof.
+function makeBlock(w, h, roofH, c, units) {
   const rows = [];
   for (let y = 0; y < h; y++) {
     const row = [];
     for (let x = 0; x < w; x++) {
-      let v = bodyIdx;
-      if (x === 0 || x === w - 1) v = 0;        // side outlines
-      else if (y === 0) v = 0;                  // roof line
-      else if (y === 1) v = 4;                  // roof cap
-      else if (x > 1 && x < w - 2 && y > 2 && (y % 3 !== 0) && (x % 2 === 0)) {
-        // Window cells — pseudo-random lit pattern.
-        v = (((x * 7 + y * 13) % 5) < 3) ? litIdx : 3;
-      }
+      let v;
+      if (x === 0 || x === w - 1 || y === 0 || y === roofH - 1 || y === roofH || y === h - 1) v = 34;
+      else if (y < roofH) v = (y === 1 || x === 1) ? c.hi : (y === roofH - 2 || x === w - 2) ? c.lo : c.roof;
+      else if (x > 1 && x < w - 2 && x % 2 === 0 && (y - roofH) % 3 !== 0) {
+        v = (((x * 7 + y * 13) % 5) < 3) ? c.lit : c.win;   // pseudo-random lit pattern
+      } else v = c.face;
       row.push(v);
     }
     rows.push(row);
   }
+  for (const [ux, uy, uw, uh] of units) {
+    for (let yy = 0; yy < uh; yy++) {
+      for (let xx = 0; xx < uw; xx++) {
+        rows[uy + yy][ux + xx] = (yy === 0 || xx === 0) ? 2 : (yy === uh - 1 || xx === uw - 1) ? 4 : 50;
+      }
+    }
+  }
   return rows;
 }
-export const SPR_BUILDING  = makeBuilding(14, 30, 23, 5);   // tall, deep-gray, gold windows
-export const SPR_BUILDING2 = makeBuilding(11, 22, 4, 13);   // shorter, gray, cool windows
+// Tall tower: concrete roof, night-slate face, gold windows
+export const SPR_BUILDING  = makeBlock(14, 30, 17, { roof: 3, hi: 50, lo: 44, face: 23, win: 34, lit: 5 },
+  [[3, 3, 4, 3], [9, 9, 2, 2], [3, 11, 2, 2]]);
+// Low brick block: slate roof, brick face, warm windows
+export const SPR_BUILDING2 = makeBlock(11, 22, 12, { roof: 44, hi: 3, lo: 26, face: 22, win: 7, lit: 21 },
+  [[3, 3, 3, 2], [6, 7, 2, 2]]);
 
-// Lamp post (city)
-export const SPR_LAMP = [
-  [_,_,5,5,5,_,_,_],
-  [_,5,5,1,5,5,_,_],
-  [_,5,1,1,1,5,_,_],
-  [_,_,5,1,5,_,_,_],
-  [_,_,4,4,4,_,_,_],
-  [_,_,_,4,_,_,_,_],
-  [_,_,_,4,_,_,_,_],
-  [_,_,_,4,_,_,_,_],
-  [_,_,_,4,_,_,_,_],
-  [_,_,_,4,_,_,_,_],
-  [_,_,_,4,_,_,_,_],
-  [_,_,_,4,_,_,_,_],
-  [_,_,_,4,_,_,_,_],
-  [_,_,_,4,_,_,_,_],
-  [_,_,0,0,0,_,_,_],
-];
+// Lamp post (city, tunnel, bridge): a glowing globe with a white-hot core (it
+// is the light, so it is not shaded), a cap, and a pole lit down its left side
+export const SPR_LAMP = fromRows([
+  "..yyy...",
+  ".yywyy..",
+  ".ywwwy..",
+  "..ywy...",
+  "..kkk...",
+  "...gk...",
+  "...gk...",
+  "...gk...",
+  "...gk...",
+  "...gk...",
+  "...gk...",
+  "...gk...",
+  "...gk...",
+  "...gk...",
+  "..nkkn..",
+]);
 
-export const SPR_BUSH = [
-  [_,_,11,11,11,11,_,_],
-  [_,11,20,20,20,20,11,_],
-  [11,20,10,20,20,10,20,11],
-  [11,20,20,20,20,20,20,11],
-  [_,11,20,20,20,20,11,_],
-  [_,_,11,11,11,11,_,_],
-];
+export const SPR_BUSH = fromRows([
+  "..DDDD..",
+  ".DLLMSD.",
+  "DLGLMMSD",
+  "DLMMMSSD",
+  ".DMSSSD.",
+  "..DDDD..",
+]);
 
-export const SPR_ROCK_SCEN = [
-  [_,_,4,4,4,4,_,_,_],
-  [_,4,3,3,2,3,4,_,_],
-  [4,3,3,2,2,2,3,4,_],
-  [4,3,2,2,3,2,3,4,_],
-  [0,4,4,4,4,4,4,0,_],
-];
+export const SPR_ROCK_SCEN = fromRows([
+  "..kkkk...",
+  ".klleegk.",
+  "kleeggaak",
+  "keggaazk.",
+  ".kkkkkk..",
+]);
 
 // ─── HUD icons ────────────────────────────────────────────────────────────────
 export const ICN_SPEED = [

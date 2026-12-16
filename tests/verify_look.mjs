@@ -216,6 +216,68 @@ const sameSet = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
     road.BIOMES.map((b) => b.name + " edge " + lum(PALETTE[b.edge]).toFixed(2)).join(", ") + " vs " + lum(asphalt).toFixed(2));
 }
 
+// ══ F. ROADSIDE PROPS (visual overhaul, phase 1) ══════════════════════════════
+// The trees, palms, bushes, rocks, lamps and buildings are redrawn in shaded
+// pixel art, lit from the top-left like the cars, and each drops its own
+// silhouette as a shadow down and to the right: longer for taller things,
+// tucked underneath under the tunnel's overhead lights. Same footprint as
+// before, so nothing moves or grows.
+{
+  const scenery = await imp("src/scenery.js");
+  const SPR = await imp("src/sprites.js");
+  const lum = (i) => { const n = parseInt(PALETTE[i].slice(1), 16); return ((n >> 16) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114) / 255; };
+  const KINDS = { tree: [SPR.SPR_TREE, 14, 16], pine: [SPR.SPR_PINE, 14, 16], palm: [SPR.SPR_PALM, 14, 22],
+    bush: [SPR.SPR_BUSH, 8, 6], rock: [SPR.SPR_ROCK_SCEN, 9, 5], lamp: [SPR.SPR_LAMP, 8, 15],
+    building: [SPR.SPR_BUILDING, 14, 30], building2: [SPR.SPR_BUILDING2, 11, 22] };
+  const names = Object.keys(KINDS);
+  // One of each, spread down the verges, drawn under a given light.
+  const drawAll = (biome) => {
+    Object.assign(render.SUN, road.sunShadow(road.BIOMES[biome], { dark: 0 }));
+    const sys = { list: names.map((kind, i) => ({ kind, z: 10 + i * 11, x: (i % 2 ? 1 : -1) * (map.roadHalfWidth + 20) })), nextSpawnZ: 999 };
+    reset(); scenery.drawScenery(ctx, sys, map, 0);
+    const blits = REC.filter((r) => r.c === "IMG");
+    const per = {};
+    for (const n of names) {
+      const cells = cellsOf(KINDS[n][0]);
+      const mine = blits.filter((b) => sameSet(b.img.cells, cells));
+      per[n] = { shadow: mine.find((b) => b.a < 1), sprite: mine.find((b) => b.a === 1) };
+    }
+    return { blits, per };
+  };
+  const day = drawAll(0);
+  const off = (n, d = day) => { const p = d.per[n]; return p.shadow && p.sprite ? [p.shadow.x - p.sprite.x, p.shadow.y - p.sprite.y] : [NaN, NaN]; };
+  add("F1 every prop keeps its old footprint, drawn at its own size",
+    names.every((n) => { const s = day.per[n].sprite; return s && s.w === KINDS[n][1] && s.h === KINDS[n][2] && KINDS[n][0].length === KINDS[n][2]; }),
+    names.map((n) => n + " " + (day.per[n].sprite ? day.per[n].sprite.w + "x" + day.per[n].sprite.h : "-")).join(", "));
+  add("F2 ...and casts its own silhouette as a shadow, down and to the right, at the sun's strength",
+    names.every((n) => { const p = day.per[n], [dx, dy] = off(n); return p.shadow && dx > 0 && dy > 0 && dy === 2 * dx && Math.abs(p.shadow.a - render.SUN.alpha) < 1e-9; }),
+    names.map((n) => n + " " + off(n).join(",")).join(" | "));
+  add("F3 the taller the thing, the longer its shadow (lamp, palm, tower > tree > bush, rock)",
+    ["lamp", "palm", "building"].every((n) => off(n)[0] > off("tree")[0]) && off("tree")[0] > off("bush")[0] && off("bush")[0] === off("rock")[0],
+    names.map((n) => n + " " + off(n)[0]).join(", "));
+  const firstSprite = day.blits.findIndex((b) => b.a === 1), lastShadow = day.blits.map((b) => b.a < 1).lastIndexOf(true);
+  add("F4 every shadow goes down before any prop, so shadows lie on the ground under everything",
+    firstSprite > 0 && lastShadow < firstSprite, `last shadow #${lastShadow}, first prop #${firstSprite}`);
+  const tun = drawAll(1);
+  add("F5 under the tunnel's overhead lights every shadow tucks underneath (no long shadows)",
+    names.every((n) => { const [dx, dy] = off(n, tun); return dx === render.SUN.ox && dy === render.SUN.oy; }),
+    names.map((n) => n + " " + off(n, tun).join(",")).join(" | "));
+  Object.assign(render.SUN, road.sunShadow(road.BIOMES[0], { dark: 0 }));
+  // Lit from the top-left: across every row, the left side is brighter than the right.
+  const litLeft = (spr) => {
+    let L = 0, R = 0, nl = 0, nr = 0;
+    for (const row of spr) {
+      const xs = row.map((v, x) => (v >= 0 ? x : -1)).filter((x) => x >= 0);
+      if (!xs.length) continue;
+      const mid = (xs[0] + xs[xs.length - 1]) / 2;
+      row.forEach((v, x) => { if (v < 0) return; if (x < mid) { L += lum(v); nl++; } else if (x > mid) { R += lum(v); nr++; } });
+    }
+    return L / nl - R / nr;
+  };
+  add("F6 every prop is lit from the left like the cars (its left side brighter than its right)",
+    names.every((n) => litLeft(KINDS[n][0]) > 0.02), names.map((n) => n + " " + litLeft(KINDS[n][0]).toFixed(3)).join(", "));
+}
+
 console.log("");
 let ok = true;
 for (const [l, p, d] of R) { if (!p) ok = false; console.log(`   ${p ? "PASS" : "FAIL"}  ${l}${p || !d ? "" : "  [" + d + "]"}`); }
