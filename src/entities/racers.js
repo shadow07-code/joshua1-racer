@@ -15,7 +15,8 @@
 // the odd "incident" slowdown, so a rival out of sight neither escapes nor
 // stalls. A catch-up keeps the pack together (fairly: never at the start or
 // just after a rival's crash, and in the last 15% a rival behind you gets none
-// while one ahead still eases off, so a late charge can still win it).
+// while one ahead still eases off, so a late charge can still win it). One that
+// falls well back comes charging in on CATCH-UP NITROUS, to your tail.
 //
 // A burning BARREL is worse than traffic: it DAMAGES a rival (it smokes, and
 // it's slower for the rest of the race), and the RACE.barrelsOut-th one puts it
@@ -120,6 +121,8 @@ export function makeRacer({ id, name, carId, sprite, swatch, z, lane, halfRoad, 
     lift: 0,                         // > 0: easing off behind a blocked lane
     nitro: Math.random() * 0.3,      // 0..1, fires at 1
     boost: 0,                        // seconds of nitro left
+    catchCharge: 0,                  // 0..1: its CATCH-UP tank, filling while it's well behind you
+    catchBlast: false,               // the boost burning is a catch-up blast (it homes in on you)
     draft: 0,                        // slipstream strength this frame, 0..1
     invuln: 0,                       // after a crash: ghosts through traffic, blinks
     bandOff: 0,                      // after a crash: s with no catch-up push
@@ -348,6 +351,28 @@ export function updateRacers(racers, dt, env) {
     r.draft = draftFor(r, all);
     updateSling(r, all, dt);
 
+    // ── CATCH-UP NITROUS ── Well behind you (below the bottom of the screen)
+    // it charges a catch-up tank of its own, fast, and fires it as a blast
+    // that homes in on you (see Speed): back on your tail at your pace, then
+    // racing you as before (your tow, the slingshot, the attack). Fair like
+    // the pack push: never in the warm-up, nor just after its own crash, nor
+    // in the last 15%. Its own tank is untouched (a CLOSER keeps its shot).
+    const gap = r.z - env.player.z;
+    const push = r.bandOff > 0 ? 0 : warm * late;
+    if (r.catchBlast && (r.boost <= 0 || -gap <= RACE.catchToM || !(push > 0) || env.player.finished)) {
+      r.catchBlast = false;
+      r.boost = 0;
+    }
+    if (!r.catchBlast && r.boost <= 0 && !env.player.finished) {
+      const s = push * clamp01((-gap - RACE.catchFromM) / RACE.catchRampM);
+      if (s > 0) r.catchCharge = Math.min(1, r.catchCharge + RACE.catchFill * s * dt);
+      if (r.catchCharge >= 1 && -gap > RACE.catchFromM && laneClear(r, r.lane, env, all, 70).d > 60) {
+        r.catchCharge = 0;
+        r.catchBlast = true;
+        r.boost = RACE.catchBlastS;
+      }
+    }
+
     // ── Nitro: fills from the slipstream, close passes and a slow trickle ──
     if (r.boost > 0) r.boost = Math.max(0, r.boost - dt);
     else {
@@ -364,12 +389,11 @@ export function updateRacers(racers, dt, env) {
     }
 
     // ── Speed ──
-    const gap = r.z - env.player.z;
     // PACK RACING: well behind you it pushes on, well ahead it eases off, by a
     // few % growing with the distance — the race keeps coming back to you. No
     // push just after its own crash, nor in the last 15% (a late lead is yours
-    // to hold); the ease stays on to the line (so is a late charge).
-    const push = r.bandOff > 0 ? 0 : warm * late;
+    // to hold); the ease stays on to the line (so is a late charge). (`gap` and
+    // `push` are worked out above, for the catch-up nitrous.)
     const band = gap > RACE.bandAheadFrom ? 1 - warm * RACE.bandAhead * clamp01((gap - RACE.bandAheadFrom) / RACE.bandRange)
                : gap < -RACE.bandBehindFrom ? 1 + push * RACE.bandBehind * clamp01((-gap - RACE.bandBehindFrom) / RACE.bandRange) : 1;
     r.band = band;
@@ -383,8 +407,16 @@ export function updateRacers(racers, dt, env) {
     if (unseen && gap > 0 && Math.random() < dt * 0.012 * (1.25 - r.skillNow)) r.speed *= 0.6;
     let top = PHYS.maxSpeed * r.pace * (1 - RACE.barrelDamage * r.damage) * band * (unseen ? 0.985 : 1);
     top *= 1 + RACE.draftSpeedBonus * r.draft;
-    if (r.boost > 0) top *= PHYS.boostFactor;
+    const cruise = top;
+    if (r.boost > 0) top *= r.catchBlast ? RACE.blastFactor : PHYS.boostFactor;
     else if (r.sling > 0) top *= 1 + RACE.slingBonus;
+    // A catch-up blast HOMES IN: its edge over your speed shrinks as it closes,
+    // so it sheds it at drag and arrives catchToM behind you at your pace
+    // (never below its own cruise).
+    if (r.catchBlast) {
+      const edge = Math.sqrt(2 * PHYS.drag * Math.max(0, -gap - RACE.catchToM));
+      top = Math.max(cruise, Math.min(top, env.player.speed + edge));
+    }
     if (r.lift > 0) top = Math.min(top, r.lift);
     if (r.speed < top) r.speed = Math.min(top, r.speed + carAccel(r.speed, PHYS.maxSpeed * r.pace, r.boost > 0 || r.sling > 0) * dt);
     else r.speed = Math.max(top, r.speed - (r.lift > 0 ? RACE.aiBrake : PHYS.drag) * dt);
@@ -421,6 +453,7 @@ export function updateRacers(racers, dt, env) {
         r.speed *= barrel ? RACE.barrelHitKeep : 0.45;
         r.invuln = 1.4;
         r.boost = 0;
+        r.catchBlast = false;
         r.sling = 0; r.towT = 0; r.towOf = null;
         r.crashes++;
         r.bandOff = barrel ? RACE.barrelBandOff : RACE.bandCrashOff;
@@ -441,7 +474,7 @@ export function updateRacers(racers, dt, env) {
 // nothing) and coasts to a stop on the nearer verge, off the tarmac, burning.
 function knockOut(r) {
   Object.assign(r, { out: true, boost: 0, nitro: 0, lean: 0, lift: 0, knock: 0, invuln: 0, draft: 0, band: 1,
-    sling: 0, towT: 0, towOf: null, attackT: 0, daze: 0 });
+    sling: 0, towT: 0, towOf: null, attackT: 0, daze: 0, catchBlast: false, catchCharge: 0 });
 }
 function updateOut(r, dt, half) {
   r.speed = Math.max(0, r.speed - RACE.outBrake * dt);

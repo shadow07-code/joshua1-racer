@@ -392,7 +392,9 @@ const car = (dz, dx, speed = 15) => {
   Object.assign(w, { z: g.player.z - 260, speed: PHYS.maxSpeed * w.pace, think: 9 });
   H.run(8);
   const behind = w.speed / (PHYS.maxSpeed * w.pace);
-  Object.assign(w, { z: g.player.z + 280, think: 9 });
+  // (moved up the road at its own pace: a rival left 260 m back comes in on
+  // CATCH-UP NITROUS, and no real one jumps from that to 280 m ahead)
+  Object.assign(w, { z: g.player.z + 280, speed: PHYS.maxSpeed * w.pace, think: 9 });
   H.run(5);
   const ahead = w.speed / (PHYS.maxSpeed * w.pace);
   add("H9 a rival far behind pushes on past its pace, one far ahead eases off", behind > 1.05 && ahead < 0.95, `behind x${behind.toFixed(3)}, ahead x${ahead.toFixed(3)}`);

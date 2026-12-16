@@ -1342,7 +1342,7 @@ function rivalMarks() {
     const dz = r.z - p.z;
     if (r.out || dz >= 0 || dz < -RACE.markerRange) continue;
     if (distToY(dz) - 8 < MARKER_Y) continue;          // its nose is on screen already
-    out.push({ sx: W / 2 + g.map.biasX + r.x, swatch: r.swatch, near: 1 + dz / RACE.markerRange });
+    out.push({ sx: W / 2 + g.map.biasX + r.x, swatch: r.swatch, near: 1 + dz / RACE.markerRange, blast: !!r.catchBlast });
   }
   return out;
 }

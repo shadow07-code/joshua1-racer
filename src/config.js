@@ -283,6 +283,21 @@ export const RACE = {
   bandCrashOff: 5,
   bandLateFrom: 0.83,
   bandLateTo: 0.85,
+  // CATCH-UP NITROUS (racers.js): a rival more than `catchFromM` behind you,
+  // below the bottom of the screen, charges a catch-up tank of its own
+  // (`catchFill` of it a second, at the full rate from `catchRampM` m further
+  // back) and fires it as a blast: blastFactor with nitro's kick, for up to
+  // `catchBlastS` s. The blast HOMES IN: its edge over your speed shrinks as
+  // it closes, so it eases off at drag and arrives `catchToM` m behind you at
+  // your pace, where it ends: on your tail to race you (your tow, the
+  // slingshot, the attack), not blowing past. Gated like the push above (none
+  // in the warm-up, none after its own crash, none in the last 15%); its own
+  // tank is untouched.
+  catchFromM: 45,
+  catchRampM: 30,
+  catchFill: 0.5,
+  catchBlastS: 10,
+  catchToM: 14,
   // TRAFFIC RHYTHM in a race: rows every `raceRowGap` m (closer on busier races),
   // filled with probability raceKeep[0] + raceKeep[1] x the race's traffic; the
   // road gets busier toward the line (density raceDensityStart -> End: more

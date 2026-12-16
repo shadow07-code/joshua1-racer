@@ -784,7 +784,9 @@ export function drawRaceHud(ctx, d) {
 // chevron on the bottom edge at its line, in its colour, so a car about to
 // arrive never comes from nowhere. A white tip once it's close. Pinned to the
 // edge (no motion of its own beyond following the rival's line).
-// marks: [{ sx, swatch, near }] — near 0..1 (1 = right behind you).
+// marks: [{ sx, swatch, near, blast }] — near 0..1 (1 = right behind you);
+// blast: it's charging in on CATCH-UP NITROUS (racers.js), so a flicker of
+// nitro blue trails under its chevron.
 export const MARKER_Y = H - 22 - 5;          // the chevron's tip row, just above the panel
 export function drawRivalMarkers(ctx, marks) {
   const y = MARKER_Y;
@@ -796,6 +798,10 @@ export function drawRivalMarkers(ctx, marks) {
     rect(ctx, x, y, 1, 1, m.near > 0.5 ? 1 : m.swatch);   // fill (white tip when close)
     rect(ctx, x - 1, y + 1, 3, 1, m.swatch);
     rect(ctx, x - 2, y + 2, 5, 1, m.swatch);
+    if (m.blast) {
+      rect(ctx, x - 1, y + 3, 3, 1, 16);                                   // nitro blue
+      if (Math.floor(performance.now() / 70) % 2 === 0) rect(ctx, x, y + 4, 1, 1, 13);   // flicker tip
+    }
   }
 }
 

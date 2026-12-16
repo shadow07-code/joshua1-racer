@@ -2,13 +2,14 @@
 // harness.mjs): S the start (the cars go on the GO beep, a PERFECT START, TOO
 // EARLY!), L the slingshot out of a tow, U rivals racing you from behind (they
 // hunt your tow, hold their nitro for the attack, and pull out to pass), X near
-// misses keeping a FULL BLAST burning, M the side-slam.
+// misses keeping a FULL BLAST burning, M the side-slam. C (2026-12-17): rivals
+// left well behind come back on CATCH-UP NITROUS.
 globalThis.__EXTRA_EXPORTS = ["onNearMiss"];
 const H = await import("./harness.mjs");
 const { M, REC } = H;
 const { g, STATES } = M;
-const { PHYS, RACE, W, H: HGT } = await import("../src/config.js");
-const { COUNTDOWN_CY } = await import("../src/hud.js");
+const { PHYS, RACE, W, H: HGT, PALETTE } = await import("../src/config.js");
+const { COUNTDOWN_CY, MARKER_Y } = await import("../src/hud.js");
 const { TRAFFIC_SKINS } = await import("../src/sprites.js");
 const { HALF_X, laneX } = await import("../src/entities/racers.js");
 
@@ -276,6 +277,67 @@ const sitIn = (p, r, secs, dz = 15) => { for (let i = 0; i < Math.round(secs * 6
   Object.assign(r, fresh, { temper: "ace", lane: 0, x: laneX(0, half), z: p.z - 70, speed: p.speed, think: 9, nitro: 1 });
   until(() => r.boost > 0, 30);
   add("U5 ahead of you, or far behind, a full tank still goes when its lane is clear", aheadFires && r.boost > 0, `ahead ${aheadFires}, behind ${r.boost > 0}`);
+}
+
+// ═══ C. CATCH-UP NITROUS (2026-12-17) ═══════════════════════════════════════
+{
+  start(); settle(25); quietRoad();
+  const p = g.player, half = g.map.roadHalfWidth, r = g.racers[0];
+  g.racers.length = 1;
+  const step = () => { quietRoad(); p.invuln = 99; p.lives = 3; H.tick(); };
+  const place = (dz, extra = {}) => Object.assign(r, fresh, { temper: "ace", lane: 0, x: laneX(0, half), z: p.z + dz,
+    speed: p.speed, think: 0, bandOff: 0, catchCharge: 0, catchBlast: false, nitro: 0.5 }, extra);
+  // Well behind you (below the screen) it charges a catch-up tank of its own and fires it.
+  place(-150);
+  let firedAt = -1;
+  for (let i = 0; i < 240 && firedAt < 0; i++) { step(); if (r.catchBlast) firedAt = i; }
+  add("C1 a rival left well behind charges a catch-up tank and fires it, without spending its own tank",
+    firedAt >= 0 && firedAt / 60 <= 1 / RACE.catchFill + 0.5 && r.boost > 0 && r.nitro >= 0.5,
+    `fired after ${(firedAt / 60).toFixed(2)} s, boost ${r.boost.toFixed(2)}, own tank ${r.nitro.toFixed(2)}`);
+  // It homes in: on your tail at your pace when the blast ends, not blowing past.
+  let maxGap = -1e9, endGap = null, endDv = null, gained = 0;
+  const g0 = r.z - p.z;
+  for (let i = 0; i < 60 * (RACE.catchBlastS + 1) && endGap === null; i++) {
+    step();
+    maxGap = Math.max(maxGap, r.z - p.z);
+    if (!r.catchBlast) { endGap = r.z - p.z; endDv = r.speed - p.speed; gained = endGap - g0; }
+  }
+  for (let i = 0; i < 60; i++) { step(); maxGap = Math.max(maxGap, r.z - p.z); }
+  add("C2 the blast homes in: it ends on your tail at about your speed, and never carries it past you",
+    endGap !== null && endGap < 0 && -endGap <= RACE.catchToM + 4 && Math.abs(endDv) < 3 && maxGap < 0 && gained > 100,
+    `ended ${endGap == null ? "-" : endGap.toFixed(1)} m at dv ${endDv == null ? "-" : endDv.toFixed(1)}, made up ${gained.toFixed(0)} m, closest after ${maxGap.toFixed(1)}`);
+  // A CLOSER saving its tank for the last km still comes back, and keeps its shot.
+  place(-150, { temper: "closer", nitro: 1 });
+  let cFired = false, cKept = true;
+  for (let i = 0; i < 60 * (RACE.catchBlastS + 3); i++) { step(); if (r.catchBlast) cFired = true; if (r.nitro < 1) cKept = false; }
+  add("C3 a CLOSER comes back on it too, and keeps its saved tank for the last km", cFired && cKept, `fired ${cFired}, kept ${cKept}`);
+  // The marker for a rival behind you trails nitro blue while it's on the blast.
+  const flame = (blast) => {
+    place(-60, { catchBlast: blast, boost: blast ? 3 : 0, nitro: 0, think: 9 });
+    REC.on = true; REC.list.length = 0; step(); REC.on = false;
+    return REC.list.filter((o) => o.y === MARKER_Y + 3 && o.w === 3 && o.c === PALETTE[16]).length;
+  };
+  add("C4 its marker off the bottom of the screen trails nitro blue on the blast (and only then)", flame(true) === 1 && flame(false) === 0);
+  // Fair, like the pack push: never in sight, nor just after its own crash, nor
+  // in the last 15% (a blast running then goes out); none in the warm-up (below).
+  const quiet = (dz, extra, secs = 3) => {
+    place(dz, extra);
+    let c = 0;
+    for (let i = 0; i < secs * 60; i++) { step(); c = Math.max(c, r.catchCharge); if (r.catchBlast) c = 9; }
+    return c;
+  };
+  const inSight = quiet(-30, {});
+  const crashed = quiet(-150, { bandOff: RACE.bandCrashOff });
+  p.z = g.race.length * 0.86; quietRoad();
+  const late = quiet(-150, {});
+  place(-150, { catchBlast: true, boost: 5 }); step();
+  const goesOut = !r.catchBlast && r.boost === 0;
+  start(); settle(4); quietRoad();
+  g.racers.length = 1;
+  const early = quiet(-150, {}, Math.max(1, RACE.bandWarmup - g.raceTime - 1));
+  add("C5 never while it's in sight, just after its own crash, in the warm-up or in your last 15% (a blast then goes out)",
+    inSight === 0 && crashed === 0 && late === 0 && goesOut && early === 0,
+    `in sight ${inSight}, crashed ${crashed}, late ${late}, goes out ${goesOut}, warm-up ${early}`);
 }
 
 // ═══ X. NEAR MISSES KEEP A FULL BLAST BURNING ═══════════════════════════════
