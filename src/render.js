@@ -154,6 +154,52 @@ export function drawCharredNN(ctx, sprite, dx, dy, factor = 1, alpha = 0.6) {
   ctx.imageSmoothingEnabled = prev;
 }
 
+// ── LIGHT AFTER DARK ────────────────────────────────────────────────────────
+// Lamps are drawn after the night shade (main.js drawWorld), so they shine
+// through it. These add the GLOW round them: translucent fills in the light's
+// own colour, stepped like the rest of the pixel art (no blur, so nothing goes
+// soft). They travel with whatever carries the light.
+const _rgbaS = new Map();
+export function rgbaStr(r, g, b, a) {
+  const q = Math.round(Math.max(0, Math.min(1, a)) * 255);
+  const k = ((r << 16) | (g << 8) | b) * 256 + q;
+  let s = _rgbaS.get(k);
+  if (!s) { s = `rgba(${r},${g},${b},${(q / 255).toFixed(3)})`; _rgbaS.set(k, s); }
+  return s;
+}
+const _rgb = new Map();
+export function paletteRGB(idx) {
+  let v = _rgb.get(idx);
+  if (!v) {
+    const h = PALETTE[idx] || "#000000";
+    v = [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+    _rgb.set(idx, v);
+  }
+  return v;
+}
+// A halo round a w x h lamp: a ring 1 px out at about `a` and a ring 2 px out
+// (corners cut) at half that. Drawn UNDER the lamp, so its core stays crisp.
+export function glow(ctx, x, y, w, h, rgb, a) {
+  if (!(a > 0.004)) return;
+  ctx.fillStyle = rgbaStr(rgb[0], rgb[1], rgb[2], a / 2);
+  ctx.fillRect(x - 1, y - 2, w + 2, h + 4);
+  ctx.fillRect(x - 2, y - 1, w + 4, h + 2);   // the overlap (1 px out) doubles up
+}
+// The short throw of a car's headlights: a faint warm wash `len` rows long,
+// widening a pixel every second row and fading out. `dir` -1 throws it up the
+// screen (ahead of a car going your way), +1 down it (a wrong-way car's,
+// coming at you). Starts `halfW` either side of `cx`, one row past `y0`.
+export const HEADLIGHT_RGB = [255, 226, 150];
+export function headCone(ctx, cx, y0, halfW, dir, len, a) {
+  for (let i = 1; i <= len; i++) {
+    const al = a * Math.pow(1 - i / (len + 1), 1.3);
+    if (al < 0.004) break;
+    const hw = halfW + (i >> 1);
+    ctx.fillStyle = rgbaStr(HEADLIGHT_RGB[0], HEADLIGHT_RGB[1], HEADLIGHT_RGB[2], al);
+    ctx.fillRect(Math.round(cx - hw), y0 + dir * i, hw * 2, 1);
+  }
+}
+
 // Filled disc (Bresenham-ish span fill) — for suns, glows, wheels, dots.
 export function disc(ctx, cx, cy, r, paletteIdx) {
   ctx.fillStyle = PALETTE[paletteIdx];

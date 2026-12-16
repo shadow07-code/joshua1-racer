@@ -465,7 +465,8 @@ const ramp = (dz, x) => { const r = { z: g.player.z + dz, x, lane: 2, used: new 
   const wreckLamps = H.REC.list.length;
   r.out = false;
   drawRacerLights(ctx, [r], g.map, me.z, me.x, true);
-  const runningLamps = H.REC.list.length;
+  // (a running one's two tail lamps; its glow and headlight throw come too)
+  const runningLamps = H.REC.list.filter((o) => o.c === PALETTE[9] && o.w === 2 && o.h === 2).length;
   r.out = true; H.REC.on = false;
   add("D6 ...it coasts to a stop on the verge, scorched dark and burning, its tail lamps dead",
     parked && charred && fire >= 4 && wreckLamps === 0 && runningLamps === 2,

@@ -1,7 +1,7 @@
 // Player car — auto gas from a standing start, slipstream, nitrous, steer, slip.
 import { PHYS, RACE, PLAYER_Y, W } from "../config.js";
-import { drawSpriteNN, drawShadowNN, disc, rect } from "../render.js";
-import { roadCenterX, headlightsLit } from "../road.js";
+import { drawSpriteNN, drawShadowNN, disc, rect, glow, paletteRGB } from "../render.js";
+import { roadCenterX, headlightsLit, lightsGlow } from "../road.js";
 import { selectedSprite } from "../garage.js";
 import { carAccel } from "./racers.js";
 import { airHeight, airScale } from "./ramps.js";
@@ -228,6 +228,9 @@ export function drawPlayerLights(ctx, p, map, ns) {
   const spriteW = Math.max(1, Math.round(halfW * 2));
   // Row 13 of the 15-row Ferrari is its quad taillights; scale to the blit.
   const ly = Math.round(PLAYER_Y - halfH - airHeight(p) + 13 * sc);
+  const k = lightsGlow(ns);                          // a halo round each, after dark
+  glow(ctx, spriteX + 2, ly, 2, 2, paletteRGB(9), 0.3 * k);
+  glow(ctx, spriteX + spriteW - 4, ly, 2, 2, paletteRGB(9), 0.3 * k);
   rect(ctx, spriteX + 2, ly, 2, 2, 9);
   rect(ctx, spriteX + spriteW - 4, ly, 2, 2, 9);
   rect(ctx, spriteX + 2, ly, 1, 1, 5);               // hot filament core

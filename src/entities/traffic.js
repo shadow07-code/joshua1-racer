@@ -6,8 +6,8 @@
 // Rarely (~5%) a "tough row" shifts the gap by 2, forcing the player to brake
 // to find the gap.
 import { PHYS, RACE, SPAWN } from "../config.js";
-import { project, VIEW_AHEAD } from "../road.js";
-import { drawSpriteNN, drawShadowNN, rect } from "../render.js";
+import { project, VIEW_AHEAD, lightsGlow } from "../road.js";
+import { drawSpriteNN, drawShadowNN, rect, glow, headCone, paletteRGB, HEADLIGHT_RGB } from "../render.js";
 import { TRAFFIC_SKINS, ONCOMING_SKINS, oncomingSkin } from "../sprites.js";
 
 const LANES = 5;
@@ -646,9 +646,14 @@ function lampLit(ns, c) {
   const d = lampDelay(c);
   return ns.on ? ns.since >= d : ns.since < d;
 }
+//
+// After dark they GLOW too (render.js), coming up with the night: a halo round
+// every lamp, and each car's headlights throw a short warm wash up the road
+// ahead of it (a wrong-way car's comes down the road at you).
 export function drawNightLights(ctx, sys, map, playerZ, playerX, ns) {
   if (!ns || !(ns.dark > 0.2)) return;       // not dark enough for lamps to show
   const bright = ns.dark > 0.6;              // properly dark: lamps bloom
+  const k = lightsGlow(ns);
   for (const c of sys.list) {
     if (c.smashed) continue;                 // off the road, engine dead
     const lit = lampLit(ns, c);
@@ -665,6 +670,9 @@ export function drawNightLights(ctx, sys, map, playerZ, playerX, ns) {
       // Wrong-way: full-beam headlights straight at the camera. Same anchor the
       // day-time pair uses in drawTraffic, so they sit on the sprite's lights.
       const ly = Math.round(p.sy + hz) - 2;
+      headCone(ctx, sx0 + c.skin.w / 2, ly + 1, c.skin.w / 2 - 1, 1, 12, 0.16 * k);
+      glow(ctx, sx0 + 1, ly, 2, 2, HEADLIGHT_RGB, 0.45 * k);
+      glow(ctx, sx0 + c.skin.w - 3, ly, 2, 2, HEADLIGHT_RGB, 0.45 * k);
       rect(ctx, sx0 + 1, ly, 2, 2, 1);                        // white cores
       rect(ctx, sx0 + c.skin.w - 3, ly, 2, 2, 1);
       if (bright) {                                           // warm spill either side
@@ -675,6 +683,10 @@ export function drawNightLights(ctx, sys, map, playerZ, playerX, ns) {
     }
     const lampIdx = braking ? 6 : 9;                          // brake red / tail orange
     const ly = Math.round(p.sy - hz) + c.skin.tailRow;
+    if (lit) headCone(ctx, sx0 + c.skin.w / 2, Math.round(p.sy - hz), c.skin.w / 2 - 1, -1, 9, 0.12 * k);
+    const halo = (braking ? 0.4 : 0.3) * k, rgb = paletteRGB(lampIdx);
+    glow(ctx, sx0 + 1, ly, 2, 2, rgb, halo);
+    glow(ctx, sx0 + c.skin.w - 3, ly, 2, 2, rgb, halo);
     rect(ctx, sx0 + 1, ly, 2, 2, lampIdx);
     rect(ctx, sx0 + c.skin.w - 3, ly, 2, 2, lampIdx);
     if (bright && !braking) {                                 // hot filament core

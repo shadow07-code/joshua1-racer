@@ -1,6 +1,6 @@
 // Roadside scenery — trees / palms / rocks / lamps. Decorative only.
-import { drawSpriteNN, drawShadowNN } from "./render.js";
-import { distToY } from "./road.js";
+import { drawSpriteNN, drawShadowNN, glow, rgbaStr } from "./render.js";
+import { distToY, lightsGlow } from "./road.js";
 import {
   SPR_TREE, SPR_PINE, SPR_PALM, SPR_BUSH, SPR_ROCK_SCEN, SPR_LAMP,
   SPR_BUILDING, SPR_BUILDING2,
@@ -75,6 +75,73 @@ export function drawScenery(ctx, sys, map, playerZ) {
       const x = (screenCx + s.x - def.halfX) | 0, y = (sy - def.halfZ) | 0;
       if (pass === 0) drawShadowNN(ctx, def.sprite, x, y, 1, def.reach);
       else drawSpriteNN(ctx, def.sprite, x, y);
+    }
+  }
+}
+
+// ── AFTER DARK ── drawScenery runs before the night shade, which dims the
+// lamps and windows with everything else; this runs after it (main.js
+// drawWorld) and lights them again, coming up with the night: each street
+// lamp's globe with a halo and a warm pool of light round its foot, ON THE
+// VERGE ONLY (clipped off the road and its edge strip: light sliding down the
+// road would be optic flow), and the lit windows of the buildings.
+// Which cells of each sprite are its lights (palette indices; a lamp's are
+// its globe, the top rows).
+const LIGHTS = {
+  lamp: { idx: [5, 1], rows: 4, globe: true },
+  building: { idx: [5] },
+  building2: { idx: [21] },
+};
+const _lightMask = new Map();
+function lightMask(kind) {
+  let m = _lightMask.get(kind);
+  if (!m) {
+    const L = LIGHTS[kind];
+    m = SPRITES[kind].sprite.map((row, y) => row.map((v) => (L.idx.includes(v) && (!L.rows || y < L.rows) ? v : -1)));
+    _lightMask.set(kind, m);
+  }
+  return m;
+}
+export const LAMP_GLOW_RGB = [252, 196, 24];
+export const LAMP_POOL_RGB = [255, 214, 130];
+// A stepped ellipse of light on the ground, two layers (the inner one where
+// they overlap is the brighter), kept to x0 <= x < x1.
+function pool(ctx, cx, cy, rx, ry, x0, x1, a) {
+  for (const sc of [1, 0.6]) {
+    const RX = rx * sc, RY = Math.max(1, Math.round(ry * sc));
+    ctx.fillStyle = rgbaStr(LAMP_POOL_RGB[0], LAMP_POOL_RGB[1], LAMP_POOL_RGB[2], a / 2);
+    for (let dy = -RY; dy <= RY; dy++) {
+      const hw = Math.round(RX * Math.sqrt(1 - (dy / (RY + 0.5)) ** 2));
+      const a0 = Math.max(x0, cx - hw), a1 = Math.min(x1, cx + hw + 1);
+      if (a1 > a0) ctx.fillRect(a0, cy + dy, a1 - a0, 1);
+    }
+  }
+}
+export function drawSceneryLights(ctx, sys, map, playerZ, ns) {
+  const k = lightsGlow(ns);
+  if (!(k > 0)) return;
+  const screenCx = W / 2 + map.biasX, half = map.roadHalfWidth;
+  // The verge starts just outside each edge strip (road.js drawRoad).
+  const vergeL = Math.round(screenCx - half - 3), vergeR = Math.round(screenCx + half + 3);
+  // Pools first, then the lights themselves, so no pool lies over a globe.
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = sys.list.length - 1; i >= 0; i--) {
+      const s = sys.list[i], L = LIGHTS[s.kind];
+      if (!L) continue;
+      const dist = s.z - playerZ;
+      if (dist > 110) continue;
+      const sy = distToY(dist);
+      if (sy > H + 28) continue;
+      const def = SPRITES[s.kind];
+      const x = (screenCx + s.x - def.halfX) | 0, y = (sy - def.halfZ) | 0;
+      if (pass === 0) {
+        if (L.globe) pool(ctx, x + 3, y + def.h - 1, 7, 3, s.x < 0 ? -Infinity : vergeR, s.x < 0 ? vergeL : Infinity, 0.18 * k);
+        continue;
+      }
+      if (L.globe) glow(ctx, x + 1, y, 5, 4, LAMP_GLOW_RGB, 0.35 * k);
+      ctx.globalAlpha = k;
+      drawSpriteNN(ctx, lightMask(s.kind), x, y);
+      ctx.globalAlpha = 1;
     }
   }
 }

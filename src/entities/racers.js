@@ -26,7 +26,7 @@
 // who, and a rival you TAKE DOWN holds a GRUDGE for the rest of the race.
 import { PHYS, RACE } from "../config.js";
 import { project } from "../road.js";
-import { drawSpriteNN, drawShadowNN, drawCharredNN, rect } from "../render.js";
+import { drawSpriteNN, drawShadowNN, drawCharredNN, rect, glow, headCone, paletteRGB } from "../render.js";
 import { checkTrafficHit, knockCar, hitHalfX, hitHalfZ } from "./traffic.js";
 import { rampUnder, startJump, updateAir, carryOver, airHeight, airScale } from "./ramps.js";
 import { checkBarrelHit, blowUp, drawFlame, BARREL_HALF_X, BARREL_HALF_Z } from "./cops.js";
@@ -698,7 +698,9 @@ export function drawGrudgeMark(ctx, x, y, swatch) {
 }
 
 // Tail lamps after the night shade, the way drawPlayerLights does the player's.
-export function drawRacerLights(ctx, racers, map, playerZ, playerX, lit) {
+// `k`: how strongly they glow (road.js lightsGlow): a halo round each tail
+// lamp and a short throw of headlight up the road ahead.
+export function drawRacerLights(ctx, racers, map, playerZ, playerX, lit, k = 1) {
   if (!lit) return;
   for (const r of racers) {
     if (r.out) continue;                       // a burnt-out wreck has no lights
@@ -707,6 +709,9 @@ export function drawRacerLights(ctx, racers, map, playerZ, playerX, lit) {
     // Where drawRacers blitted it (lifted and grown in the air).
     const sc = airScale(r, SCALE), lw = Math.round(10 * sc);
     const sx = Math.round(p.sx - 10 * sc / 2), ly = Math.round(p.sy - 15 * sc / 2 - airHeight(r) + 13 * sc);
+    headCone(ctx, sx + lw / 2, Math.round(p.sy - 15 * sc / 2 - airHeight(r)), lw / 2 - 1, -1, 9, 0.12 * k);
+    glow(ctx, sx + 2, ly, 2, 2, paletteRGB(9), 0.3 * k);
+    glow(ctx, sx + lw - 4, ly, 2, 2, paletteRGB(9), 0.3 * k);
     rect(ctx, sx + 2, ly, 2, 2, 9);
     rect(ctx, sx + lw - 4, ly, 2, 2, 9);
   }

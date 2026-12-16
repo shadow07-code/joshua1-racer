@@ -31,7 +31,7 @@ const fresh = (settle = 0) => {
   }
 };
 const liveCar = () => g.traffic.list.find((c) => !c.smashed && !c.oncoming);
-const sections = (process.argv[2] || "0123456789abcde").split("");
+const sections = (process.argv[2] || "0123456789abcdef").split("");
 
 // Isolate the road: no spawns, no wrong-way cars — only what a test places.
 let SKIN = null;
@@ -478,7 +478,25 @@ if (sections.includes("e")) {
   const nHard = night(car({ flinchT: peak, flinchDir: 1, flinchPx: 2 })), nStill = night(car({}));
   add("e13 at night a flinch shows brake red (tail orange otherwise)", lamps(nHard).length === 2 && lamps(nStill).length === 0
     && nStill.filter((q) => q.c === PALETTE[9] && q.w === 2).length === 2, `${lamps(nHard).length} / ${lamps(nStill).length}`);
-  add("e14 ...and those lamps sit 2 px over too", lamps(nHard)[0] && nStill[0] && lamps(nHard)[0].x - nStill[0].x === 2);
+  const tail0 = nStill.filter((q) => q.c === PALETTE[9] && q.w === 2)[0];   // (its glow is drawn first)
+  add("e14 ...and those lamps sit 2 px over too", lamps(nHard)[0] && tail0 && lamps(nHard)[0].x - tail0.x === 2);
+}
+
+// ═══ f. THE NIGHT LIGHTS ARE WIRED IN (visual overhaul phase 2) ══════════════
+// verify_look G checks how they draw; this checks the game draws them, AFTER
+// the night shade (or the dark would dim them like everything else).
+if (sections.includes("f")) {
+  fresh(3); quietRoad();
+  const p = g.player, half = g.map.roadHalfWidth;
+  g.scenery.list = [{ kind: "lamp", z: p.z + 20, x: -(half + 8) }, { kind: "building", z: p.z + 40, x: half + 12 }];
+  g.scenery.nextSpawnZ = p.z + 1e6;
+  const L = (t) => { g.raceTime = t; REC.on = true; REC.list.length = 0; H.tick(); REC.on = false; return REC.list.slice(); };
+  const first = (list, rgb) => list.findIndex((o) => String(o.c).startsWith(`rgba(${rgb},`));
+  const night = L(52), day = L(20);
+  const shade = first(night, "6,10,38"), pool = first(night, "255,214,130"), halo = first(night, "252,196,24");
+  add("f1 at night the street lamps glow and pool light on the verge, drawn over the night shade (none by day)",
+    shade >= 0 && pool > shade && halo > shade && first(day, "255,214,130") < 0 && first(day, "252,196,24") < 0,
+    `shade #${shade}, pool #${pool}, halo #${halo}`);
 }
 
 // ═══ report ══════════════════════════════════════════════════════════════════

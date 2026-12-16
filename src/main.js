@@ -26,7 +26,7 @@ import {
   getMusicTrack, setMusicTrack,
 } from "./audio.js";
 import {
-  BIOMES, drawRoad, drawRoadLine, drawDistanceHaze, drawNightShade, dayNight, project, sunShadow, distToY,
+  BIOMES, drawRoad, drawRoadLine, drawDistanceHaze, drawNightShade, dayNight, project, sunShadow, distToY, lightsGlow,
 } from "./road.js";
 import {
   makePlayer, updatePlayer, drawPlayer, drawPlayerLights, beamAnchor, playerBox, applyCollisionLoss, drawNitroFlames,
@@ -43,7 +43,7 @@ import { dailyRace, getDaily, recordDaily, shareLine, roadRandom, dayLabel } fro
 import { updateSmoke, drawSmoke } from "./entities/smoke.js";
 import { makeRampSystem, updateRamps, rampUnder, startJump, updateAir, carryOver, drawRamps } from "./entities/ramps.js";
 import { makeCopsSystem, updateCops, drawCops, checkBarrelHit, blowUp, helisUp, BARREL_HALF_X, BARREL_HALF_Z } from "./entities/cops.js";
-import { makeScenerySystem, updateScenery, drawScenery } from "./scenery.js";
+import { makeScenerySystem, updateScenery, drawScenery, drawSceneryLights } from "./scenery.js";
 import {
   drawTitleScreen, drawPaused, drawCountdown, drawTutorialOverlay, drawSteerHints, drawShieldMsg,
   drawCrashImpact, drawCrashFlash, drawPerfect, drawLastLifePulse,
@@ -1324,8 +1324,9 @@ function drawWorld() {
   // ── NIGHT ── everything above is darkened, the headlight beam carved out of
   // it; lamps and your own car are drawn after, so they glow.
   drawNightShade(ctx, ns, beamAnchor(p, g.map, ns));
+  drawSceneryLights(ctx, g.scenery, g.map, p.z, ns);
   drawNightLights(ctx, g.traffic, g.map, p.z, p.x, ns);
-  drawRacerLights(ctx, g.racers, g.map, p.z, p.x, ns.on && ns.dark > 0.2);
+  drawRacerLights(ctx, g.racers, g.map, p.z, p.x, ns.on && ns.dark > 0.2, lightsGlow(ns));
   // The choppers, their barrels and reticles, over the night (a burning barrel
   // you can't see in the dark would be a cheap crash).
   drawCops(ctx, g.cops, g.map, p.z, p.x);

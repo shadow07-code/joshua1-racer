@@ -1,7 +1,8 @@
 // The LOOK pass, asserted against recorded draws: cast shadows that agree with
 // the light, wheel-path wear on the asphalt, a horizon haze that fades instead
 // of dithering, exhaust that reads as air rather than debris, and a neon
-// title whose road stays still.
+// title whose road stays still. F (2026-12-17): the roadside props; G: the
+// lights after dark.
 import { pathToFileURL, fileURLToPath } from "node:url";
 import path from "node:path";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");   // the repo root
@@ -276,6 +277,92 @@ const sameSet = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
   };
   add("F6 every prop is lit from the left like the cars (its left side brighter than its right)",
     names.every((n) => litLeft(KINDS[n][0]) > 0.02), names.map((n) => n + " " + litLeft(KINDS[n][0]).toFixed(3)).join(", "));
+}
+
+// ══ G. NIGHT LIGHTS (visual overhaul, phase 2) ═══════════════════════════════
+// After dark the lights shine THROUGH the night shade and glow, coming up with
+// the night: street lamps with a halo and a warm pool on the verge round their
+// foot (never on the road), the buildings' lit windows, a halo round every car
+// lamp and a short throw of headlight ahead of each car.
+{
+  const scenery = await imp("src/scenery.js");
+  const SPR = await imp("src/sprites.js");
+  const racers = await imp("src/entities/racers.js");
+  const NIGHT = { dark: 1, on: true, since: 5 };
+  const rgbOf = (c) => { const m = /rgba\((\d+),(\d+),(\d+),/.exec(c); return m ? [+m[1], +m[2], +m[3]].join() : null; };
+  const isRGB = (rgb) => (r) => rgbOf(r.c) === rgb.join();
+  // The light cells of a sprite: the palette indices that are its lights.
+  const lightCells = (spr, idx, rows = 99) => { const s = new Set(); spr.forEach((row, y) => row.forEach((v, x) => { if (y < rows && idx.includes(v)) s.add(x + "," + y); })); return s; };
+  const LIT = { lamp: lightCells(SPR.SPR_LAMP, [5, 1], 4), building: lightCells(SPR.SPR_BUILDING, [5]), building2: lightCells(SPR.SPR_BUILDING2, [21]) };
+  const half = map.roadHalfWidth, cx = W / 2 + map.biasX;
+  // Two lamps hard by the road (one each side), one further out, two buildings and a tree.
+  const sys = { list: [
+    { kind: "lamp", z: 20, x: -(half + 8) }, { kind: "lamp", z: 32, x: half + 8 }, { kind: "lamp", z: 44, x: half + 30 },
+    { kind: "building", z: 56, x: -(half + 12) }, { kind: "building2", z: 70, x: half + 10 }, { kind: "tree", z: 80, x: -(half + 9) },
+  ], nextSpawnZ: 999 };
+  const props = () => { reset(); scenery.drawScenery(ctx, sys, map, 0); return REC.filter((r) => r.c === "IMG" && r.a === 1); };
+  const lights = (ns) => { reset(); scenery.drawSceneryLights(ctx, sys, map, 0, ns); return REC.slice(); };
+  const sprites = props();
+  const at = (kind, i = 0) => sprites.filter((b) => sameSet(b.img.cells, cellsOf(SPR[{ lamp: "SPR_LAMP", building: "SPR_BUILDING", building2: "SPR_BUILDING2", tree: "SPR_TREE" }[kind]])))[i];
+  const deep = lights(NIGHT);
+  const lit = (kind, i = 0) => { const p = at(kind, i); return deep.find((b) => b.c === "IMG" && sameSet(b.img.cells, LIT[kind]) && p && b.x === p.x && b.y === p.y); };
+  add("G1 after dark the street lamps' globes and the buildings' lit windows shine through it, on their own props",
+    [0, 1, 2].every((i) => lit("lamp", i)?.a === 1) && lit("building")?.a === 1 && lit("building2")?.a === 1
+      && deep.filter((b) => b.c === "IMG").length === 5,
+    `${deep.filter((b) => b.c === "IMG").length} blits`);
+  const dusk = lights({ dark: 0.4, on: true, since: 5 });
+  add("G2 ...coming up with the night: nothing by day or as dusk begins, half-strength part-way",
+    lights({ dark: 0, on: false, since: 99 }).length === 0 && lights({ dark: 0.2, on: false, since: 99 }).length === 0
+      && dusk.filter((b) => b.c === "IMG").every((b) => Math.abs(b.a - 0.5) < 1e-9) && dusk.some((b) => b.c === "IMG"));
+  const pools = deep.filter(isRGB(scenery.LAMP_POOL_RGB));
+  const onRoad = pools.filter((r) => r.x + r.w > cx - half - 3 && r.x < cx + half + 3);
+  const footOf = (i) => { const p = at("lamp", i); return { x: p.x + 3.5, y: p.y + 14 }; };
+  const under = [0, 1, 2].map((i) => { const f = footOf(i); return pools.filter((r) => Math.abs(r.y - f.y) <= 3 && r.x <= f.x + 8 && r.x + r.w >= f.x - 8).length; });
+  add("G3 each lamp pools warm light round its foot on the verge, never on the road or its edge strip",
+    pools.length > 0 && onRoad.length === 0 && under.every((n) => n > 0), `${pools.length} pool rows, ${onRoad.length} on the road, per lamp ${under}`);
+  const halos = deep.map((r, i) => [r, i]).filter(([r]) => isRGB(scenery.LAMP_GLOW_RGB)(r));
+  const globeIdx = deep.findIndex((b) => b.c === "IMG" && sameSet(b.img.cells, LIT.lamp));
+  add("G4 a halo round each globe, drawn under it",
+    halos.length === 6 && halos.every(([r]) => sprites.some((p) => r.x >= p.x - 1 && r.x + r.w <= p.x + 8 && r.y >= p.y - 2 && r.y + r.h <= p.y + 6))
+      && halos[0][1] < globeIdx, `${halos.length} halo fills`);
+
+  // A car going your way and a wrong-way car, lamps on.
+  const sysT = traffic.makeTrafficSystem();
+  const mk = (o) => ({ skin: TRAFFIC_SKINS[2], z: 40, x: 0, laneIdx: 2, speed: 15, cruise: 15, passed: false, nearMissed: false,
+    driftVx: 0, pendingDriftVx: 0, signalT: 0, sigPhase: 0, closingVx: 0, ...o });
+  const tc = mk({}), oc = mk({ skin: SPR.oncomingSkin(TRAFFIC_SKINS[2]), z: 70, x: -30, oncoming: true, speed: -20 });
+  sysT.list = [tc];
+  const carLights = (ns) => { reset(); traffic.drawNightLights(ctx, sysT, map, 0, 0, ns); return REC.slice(); };
+  const pc = road.project(map, 0, 0, tc), hx = tc.skin.w * tc.skin.scale / 2, hz = tc.skin.h * tc.skin.scale / 2;
+  const nose = Math.round(pc.sy - hz), tailY = nose + tc.skin.tailRow;
+  const ORANGE = render.paletteRGB(9);
+  const L1 = carLights(NIGHT), Lh = carLights({ dark: 0.4, on: true, since: 5 });
+  const tailHalo = L1.map((r, i) => [r, i]).filter(([r]) => isRGB(ORANGE)(r));
+  const core = L1.findIndex((r) => r.c === PALETTE[9]);
+  add("G5 every car lamp glows: a halo in its own colour round it, drawn under it, fading with the night",
+    tailHalo.length === 4 && tailHalo.every(([r]) => r.y >= tailY - 2 && r.y + r.h <= tailY + 4) && tailHalo.every(([, i]) => i < core)
+      && Lh.filter(isRGB(ORANGE)).every((r, i) => Math.abs(alphaOf(r.c) - alphaOf(tailHalo[i][0].c) / 2) < 0.006),
+    `${tailHalo.length} halo fills at ${tailHalo.map(([r]) => r.y).join(",")} (lamp row ${tailY})`);
+  const throwOf = (Ls) => Ls.filter((r) => r.h === 1 && isRGB(render.HEADLIGHT_RGB)(r));   // (a halo is a block)
+  const ahead = throwOf(L1);
+  sysT.list = [oc];
+  const po = road.project(map, 0, 0, oc), ohz = oc.skin.h * oc.skin.scale / 2;
+  const atYou = throwOf(carLights(NIGHT));
+  sysT.list = [tc];
+  tc.speed = 10;                                   // braking: its brake lights show, lamps off
+  const offL = carLights({ dark: 1, on: false, since: 99 }), off = throwOf(offL);
+  tc.speed = 15;
+  add("G6 ...and each car's headlights throw a short warm wash up the road ahead of it (a wrong-way car's down at you), only with its lamps on",
+    ahead.length >= 6 && ahead.every((r) => r.y < nose && r.y >= nose - 10) && atYou.length >= 6
+      && atYou.every((r) => r.y >= Math.round(po.sy + ohz)) && off.length === 0 && offL.some((r) => r.c === PALETTE[6]),
+    `${ahead.length} rows ahead, ${atYou.length} at you, ${off.length} with lamps off`);
+  const rv = racers.makeRacer({ id: 1, name: "X", carId: "f", sprite: TRAFFIC_SKINS[0].spr, swatch: 6, z: 30, lane: 2, halfRoad: half, pace: 1, skill: 0.5 });
+  reset(); racers.drawRacerLights(ctx, [rv], map, 0, 0, true, 1);
+  const rivalHalo = REC.filter(isRGB(ORANGE)).length, rivalThrow = REC.filter(isRGB(render.HEADLIGHT_RGB)).length;
+  reset(); player.drawPlayerLights(ctx, player.makePlayer(), map, road.dayNight(52));
+  const youHalo = REC.filter(isRGB(ORANGE)).length;
+  add("G7 the rivals' lamps glow and throw too, and your own tail lamps glow", rivalHalo === 4 && rivalThrow >= 6 && youHalo === 4,
+    `rival ${rivalHalo} halo / ${rivalThrow} throw, you ${youHalo}`);
 }
 
 console.log("");

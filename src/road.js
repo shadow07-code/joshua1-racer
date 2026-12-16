@@ -209,6 +209,13 @@ export function headlightsLit(ns) {
   return !!ns && ns.on && (ns.since < 0.05 || ns.since >= 0.13);
 }
 
+// How strongly lights GLOW after dark (halos, beams, lamp pools, lit
+// windows): nothing until the lamps show (dark 0.2), full once it's properly
+// dark (0.6), so the glow comes up with the night instead of switching on.
+export function lightsGlow(ns) {
+  return ns ? Math.max(0, Math.min(1, (ns.dark - 0.2) / 0.4)) : 0;
+}
+
 // Night darkness, with the player's headlight beam CARVED OUT of it.
 //
 // The beam is not painted on top of the scene — it is a region where the

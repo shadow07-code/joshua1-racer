@@ -137,9 +137,20 @@ function sysWithCars() {
     const hw = c.skin.w * c.skin.scale / 2, hh = c.skin.h * c.skin.scale / 2;
     return { x0: Math.round(p.sx - hw), y0: Math.round(p.sy - hh), w: c.skin.w, h: c.skin.h };
   }).filter(Boolean);
-  const stray = REC.filter(r => !boxes.some(b => r.x >= b.x0 && r.x + r.w <= b.x0 + b.w && r.y >= b.y0 && r.y + r.h <= b.y0 + b.h + 1));
+  // (Their GLOW, translucent, is checked separately below.)
+  const isGlow = (r) => String(r.c).startsWith("rgba(");
+  const lampDraws = REC.filter(r => !isGlow(r));
+  const stray = lampDraws.filter(r => !boxes.some(b => r.x >= b.x0 && r.x + r.w <= b.x0 + b.w && r.y >= b.y0 && r.y + r.h <= b.y0 + b.h + 1));
   add("every lamp sits on its own car (none stray, none off the sides)",
-    stray.length === 0 && REC.every(r => r.x > -12 && r.x < W + 12), JSON.stringify(stray.slice(0, 3)));
+    lampDraws.length > 0 && stray.length === 0 && lampDraws.every(r => r.x > -12 && r.x < W + 12), JSON.stringify(stray.slice(0, 3)));
+  // After dark the lamps glow (a halo round each) and each car's headlights
+  // throw a short wash up the road (a wrong-way car's down it, at you): all of
+  // it stays with its own car, a few px either side, the throw at most 10 rows
+  // ahead of its nose (14 behind a wrong-way car).
+  const glows = REC.filter(isGlow);
+  const loose = glows.filter(r => !boxes.some(b => r.x >= b.x0 - 6 && r.x + r.w <= b.x0 + b.w + 6 && r.y >= b.y0 - 10 && r.y + r.h <= b.y0 + b.h + 14));
+  add("...and their glow stays with its car (halos, the short throw of headlight)",
+    glows.length > 0 && loose.length === 0, `${glows.length} glow fills, loose: ${JSON.stringify(loose.slice(0, 2))}`);
 
   // A smashed car has no engine and must go dark.
   const s2 = JSON.parse(JSON.stringify({ list: s.list.map(c => ({ ...c, smashed: true })) }));
