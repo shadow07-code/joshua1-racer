@@ -15,7 +15,7 @@
 // in screen space over the top of the road.
 import { W, RACE } from "../config.js";
 import { project, yToDist } from "../road.js";
-import { drawSprite, rect, disc, groundShadow } from "../render.js";
+import { drawSprite, rect, disc, ring, groundShadow } from "../render.js";
 import { SPR_HELI, SPR_BARREL } from "../sprites.js";
 import { checkTrafficHit, smashCar } from "./traffic.js";
 
@@ -252,9 +252,9 @@ function drawRotor(ctx, cx, cy, t) {
 
 // A barrel going up, pinned to its spot: a fireball (white-hot core, yellow,
 // orange) that swells and turns to smoke, and sparks flung out. No flash
-// over the screen. prog 0 -> 1.
-export function drawBoom(ctx, prog, cx, cy) {
-  const r = (3 + prog * 16) | 0;
+// over the screen. prog 0 -> 1. (`size`: a takedown's is a size up.)
+export function drawBoom(ctx, prog, cx, cy, size = 1) {
+  const r = ((3 + prog * 16) * size) | 0;
   if (prog < 0.85) {
     disc(ctx, cx, cy, r, 9);
     disc(ctx, cx, cy, (r * 0.68) | 0, 5);
@@ -266,10 +266,27 @@ export function drawBoom(ctx, prog, cx, cy) {
     disc(ctx, cx + 3, cy + 2, (r * 0.4) | 0, 3);
   }
   if (prog < 0.8) {
-    const spread = 4 + prog * 20;
+    const spread = (4 + prog * 20) * size;
     for (let i = 0; i < 8; i++) {
       const a = i / 8 * Math.PI * 2 + 0.4;
       rect(ctx, (cx + Math.cos(a) * spread) | 0, (cy + Math.sin(a) * spread) | 0, 2, 2, (i & 1) ? 5 : 9);
+    }
+  }
+}
+
+// YOUR TAKEDOWN going up (main.js rivalCrashed), on the wreck: a fireball a
+// size up on a barrel's, a shockwave ring running out ahead of it and debris
+// flung clear past its sparks. No flash over the screen.
+export const TAKEDOWN_BOOM_S = 0.8;
+export function drawTakedownBoom(ctx, prog, cx, cy) {
+  if (prog < 0 || prog >= 1) return;
+  if (prog < 0.45) ring(ctx, cx, cy, (5 + prog * 34) | 0, prog < 0.2 ? 1 : 5);
+  drawBoom(ctx, prog, cx, cy, 1.15);
+  if (prog < 0.9) {
+    const d = 8 + prog * 22;
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * Math.PI * 2 + 1.1;
+      rect(ctx, (cx + Math.cos(a) * d) | 0, (cy + Math.sin(a) * d) | 0, 2, 2, (i & 1) ? 4 : 3);
     }
   }
 }

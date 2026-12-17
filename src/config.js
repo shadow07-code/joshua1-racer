@@ -133,6 +133,7 @@ export const RACE = {
   startLateS: 0.22,
   startJumpS: 0.5,
   startKick: 5,
+  perfectSmokeS: 0.6,       // ...and the rear tyres smoke for this long off the line (smoke.js)
   startBogAccel: 0.3,
   startBogS: 0.5,
   retryCountS: 0.8,

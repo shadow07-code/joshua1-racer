@@ -2,7 +2,7 @@
 // the light, wheel-path wear on the asphalt, a horizon haze that fades instead
 // of dithering, exhaust that reads as air rather than debris, and a neon
 // title whose road stays still. F (2026-12-17): the roadside props; G: the
-// lights after dark.
+// lights after dark; H: the effects on and round your car.
 import { pathToFileURL, fileURLToPath } from "node:url";
 import path from "node:path";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");   // the repo root
@@ -363,6 +363,98 @@ const sameSet = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
   const youHalo = REC.filter(isRGB(ORANGE)).length;
   add("G7 the rivals' lamps glow and throw too, and your own tail lamps glow", rivalHalo === 4 && rivalThrow >= 6 && youHalo === 4,
     `rival ${rivalHalo} halo / ${rivalThrow} throw, you ${youHalo}`);
+}
+
+// ══ H. YOUR CAR'S EFFECTS (visual overhaul, phase 3) ═════════════════════════
+// All on or right round the car: hand-pixelled nitro flames, a white-hot burst
+// when a side-slam lands, tyre smoke off a perfect start, a rim of light while
+// a slingshot carries you, your takedowns going up, a flash on a car you shave.
+{
+  const { RACE } = await imp("src/config.js");
+  const cops = await imp("src/entities/cops.js");
+  const hud = await imp("src/hud.js");
+  const WHITE = PALETTE[1];
+  const imgs = () => REC.filter((r) => r.c === "IMG");
+  const F = player.NITRO_FRAMES;
+  const frameOf = (b) => F.findIndex((f) => sameSet(b.img.cells, cellsOf(f)));
+  const distinct = F.every((a, i) => F.every((b, j) => i === j || !sameSet(cellsOf(a), cellsOf(b))));
+  const hot = F.every((f) => f[0][2] === 1 && f.flat().includes(13) && f.flat().includes(16) && f.every((row) => row.length === 5));
+  add("H1 the nitro flame is hand-pixelled frames: a white-hot nozzle, a pale core, a blue lick, each frame its own shape",
+    F.length === 4 && distinct && hot, `${F.length} frames, distinct ${distinct}, hot ${hot}`);
+  const flames = (t) => { reset(); player.drawNitroFlames(ctx, 80, 100, t); return imgs(); };
+  const f0 = flames(0), f1 = flames(player.NITRO_FRAME_MS);
+  const pos = f0.map((b) => b.x + "," + b.y).join(" ");
+  add("H2 ...one at each exhaust from under the tail, two frames apart (never in unison), cycling",
+    f0.length === 2 && pos === "75,100 81,100" && frameOf(f0[0]) >= 0 && frameOf(f0[1]) === (frameOf(f0[0]) + 2) % 4
+      && frameOf(f1[0]) === (frameOf(f0[0]) + 1) % 4 && frameOf(f1[1]) === (frameOf(f1[0]) + 2) % 4,
+    `${pos}, frames ${f0.map(frameOf)} then ${f1.map(frameOf)}`);
+
+  const sparks = (prog, big) => { reset(); hud.drawBumpSparks(ctx, prog, 80, 100, big); return REC.slice(); };
+  const flash = (L) => L.some((r) => r.w === 3 && r.h === 3 && r.c === WHITE && r.x === 79 && r.y === 99);
+  const reach = (L) => Math.max(...L.map((r) => Math.hypot(r.x + r.w / 2 - 80, r.y + r.h / 2 - 100)));
+  const bigE = sparks(0.1, true), bigL = sparks(0.8, true), smallE = sparks(0.1, false), smallL = sparks(0.8, false);
+  add("H3 a side-slam you're in bursts white-hot where the metal met, then throws a wider fan (white, gold, orange) than a rub",
+    flash(bigE) && !flash(bigL) && !flash(smallE) && bigE.length >= 10 && smallE.length === 4 && reach(bigL) > reach(smallL) + 3
+      && new Set(bigL.map((r) => r.c)).size === 3,
+    `reach ${reach(bigL).toFixed(1)} vs ${reach(smallL).toFixed(1)}, ${bigE.length} fills`);
+
+  const car = { x: 10, z: 500, speed: 4, tyreSmoke: RACE.perfectSmokeS };
+  smoke.updateSmoke(car, 1 / 60);
+  const first = car.tyre.slice();
+  let n = 1;
+  while (car.tyreSmoke > 0 && n < 200) { smoke.updateSmoke(car, 1 / 60); n++; }
+  const made = car.tyre.length;
+  for (let i = 0; i < 60; i++) smoke.updateSmoke(car, 1 / 60);
+  add("H4 a perfect start smokes both rear tyres, rolling or not, for RACE.perfectSmokeS, and then it clears",
+    first.length === 2 && first.some((q) => q.x < car.x - 3) && first.some((q) => q.x > car.x + 3) && first.every((q) => q.z < car.z)
+      && car.smoke.length === 0 && Math.abs(n / 60 - RACE.perfectSmokeS) < 0.05 && made >= 12 && car.tyre.length === 0
+      && (() => { const c0 = { x: 0, z: 0, speed: 4 }; smoke.updateSmoke(c0, 1 / 60); return c0.tyre.length === 0; })(),
+    `${first.length} first, ${made} made over ${(n / 60).toFixed(2)} s, ${car.tyre.length} left`);
+  reset(); smoke.drawSmoke(ctx, map, 0, 0, { x: 0, z: 30, tyre: [{ x: -4, z: 25, age: 0.05 }, { x: 4, z: 25, age: 0.6 }] });
+  const [young, old] = REC;
+  const grey = (r) => { const m = /rgba\((\d+),(\d+),(\d+),/.exec(r.c); return !!m && Math.abs(m[1] - m[2]) < 3 && Math.abs(m[3] - m[1]) < 8 && +m[1] > 180; };
+  add("H5 ...pale, see-through puffs that swell and thin as they hang",
+    REC.length === 2 && grey(young) && grey(old) && old.w > young.w && alphaOf(old.c) < alphaOf(young.c) && alphaOf(young.c) < 1,
+    REC.map((r) => `${r.w}px ${r.c}`).join(" / "));
+
+  const you = player.makePlayer();
+  const rim = (sling) => { you.sling = sling; reset(); player.drawPlayer(ctx, you, map); return imgs(); };
+  const tints = (L) => L.filter((b) => b.img && b.img.fills.size === 1 && b.img.fills.has(PALETTE[13]));
+  const R0 = rim(0), R1 = rim(1), Rf = rim(0.2);
+  const body = R1[R1.length - 1], t1 = tints(R1), tf = tints(Rf);
+  const offs = t1.map((b) => (b.x - body.x) + "," + (b.y - body.y)).sort().join(" ");
+  add("H6 a slingshot rims your car in light: its silhouette a pixel out each way under the car, fading at the end (none otherwise)",
+    tints(R0).length === 0 && t1.length === 4 && offs === "-1,0 0,-1 0,1 1,0" && t1.every((b) => b.w === body.w && b.h === body.h)
+      && t1.every((b) => Math.abs(b.a - player.SLING_RIM_ALPHA) < 1e-9) && R1.indexOf(t1[3]) < R1.indexOf(body)
+      && sameSet(t1[0].img.cells, body.img.cells) && tf.length === 4 && tf.every((b) => Math.abs(b.a - player.SLING_RIM_ALPHA * 0.2 / player.SLING_RIM_FADE) < 1e-9),
+    `offsets ${offs}, alpha ${t1.map((b) => b.a)} / fading ${tf.map((b) => b.a)}`);
+
+  const boom = (prog, fn = cops.drawTakedownBoom) => { reset(); fn(ctx, prog, 80, 100); return REC.slice(); };
+  const extent = (L) => (L.length ? Math.max(...L.map((r) => Math.hypot(r.x + r.w / 2 - 80, r.y + r.h / 2 - 100))) : 0);
+  const ringAt = (L, c, r) => L.filter((q) => q.w === 1 && q.h === 1 && q.c === PALETTE[c] && Math.abs(Math.hypot(q.x - 80, q.y - 100) - r) < 1.5).length;
+  const early = boom(0.1), mid = boom(0.3), late = boom(0.6);
+  const ball = (L) => Math.max(0, ...L.filter((q) => q.c === PALETTE[9]).map((q) => q.w));   // the fireball's widest row
+  add("H7 your takedown goes up bigger than a barrel: a shockwave running out ahead of the fireball, debris flung clear",
+    ringAt(early, 1, 8) >= 24 && ringAt(mid, 5, 15) >= 24 && ringAt(late, 1, 25) + ringAt(late, 5, 25) === 0
+      && extent(mid) > extent(boom(0.3, cops.drawBoom)) + 4 && extent(late) > extent(boom(0.6, cops.drawBoom)) + 4
+      && boom(1).length === 0 && boom(0.5).some((q) => q.w === 2 && q.h === 2) && ball(mid) > ball(boom(0.3, cops.drawBoom)),
+    `ring ${ringAt(early, 1, 8)}/${ringAt(mid, 5, 15)}, reach ${extent(mid).toFixed(1)}/${extent(late).toFixed(1)} vs barrel ${extent(boom(0.3, cops.drawBoom)).toFixed(1)}/${extent(boom(0.6, cops.drawBoom)).toFixed(1)}`);
+
+  const sysN = traffic.makeTrafficSystem();
+  const nc = { skin: TRAFFIC_SKINS[1], z: 30, x: 12, laneIdx: 3, speed: 15, cruise: 15, passed: true, nearMissed: true,
+    driftVx: 0, pendingDriftVx: 0, signalT: 0, sigPhase: 0, closingVx: 0 };
+  sysN.list = [nc];
+  reset(); traffic.drawTraffic(ctx, sysN, map, 0, 0);
+  const bodyN = imgs().filter((b) => b.a === 1).pop();
+  const nm = (t, extra = {}) => { Object.assign(nc, { nmFlash: t, smashed: false }, extra); reset(); traffic.drawNearMissFlash(ctx, sysN, map, 0, 0); return imgs(); };
+  const full = nm(traffic.NM_FLASH_S), half = nm(traffic.NM_FLASH_S / 2), none = nm(0), wreck = nm(traffic.NM_FLASH_S, { smashed: true });
+  nc.smashed = false;
+  add("H8 a car you shave flashes white over itself for a moment, fading out (not a wreck)",
+    full.length === 1 && full[0].x === bodyN.x && full[0].y === bodyN.y && full[0].w === bodyN.w && full[0].h === bodyN.h
+      && full[0].img.fills.size === 1 && full[0].img.fills.has(WHITE) && sameSet(full[0].img.cells, cellsOf(nc.skin.spr))
+      && Math.abs(full[0].a - traffic.NM_FLASH_ALPHA) < 1e-9 && Math.abs((half[0] || {}).a - traffic.NM_FLASH_ALPHA / 2) < 1e-9
+      && none.length === 0 && wreck.length === 0,
+    `${full.length} flash at ${full[0] && full[0].x},${full[0] && full[0].y} a ${full[0] && full[0].a} (car at ${bodyN.x},${bodyN.y}), half ${(half[0] || {}).a}`);
 }
 
 console.log("");

@@ -32,7 +32,7 @@ import {
   makePlayer, updatePlayer, drawPlayer, drawPlayerLights, beamAnchor, playerBox, applyCollisionLoss, drawNitroFlames,
 } from "./entities/player.js";
 import {
-  makeTrafficSystem, updateTraffic, drawTraffic, drawNightLights, checkTrafficHit, knockCar, pullSpawnToHorizon,
+  makeTrafficSystem, updateTraffic, drawTraffic, drawNightLights, drawNearMissFlash, checkTrafficHit, knockCar, pullSpawnToHorizon,
   hitHalfX, hitHalfZ,
 } from "./entities/traffic.js";
 import {
@@ -42,7 +42,7 @@ import { RACES, raceById, getCareer, selectRace, recordResult } from "./career.j
 import { dailyRace, getDaily, recordDaily, shareLine, roadRandom, dayLabel } from "./dailyrace.js";
 import { updateSmoke, drawSmoke } from "./entities/smoke.js";
 import { makeRampSystem, updateRamps, rampUnder, startJump, updateAir, carryOver, drawRamps } from "./entities/ramps.js";
-import { makeCopsSystem, updateCops, drawCops, checkBarrelHit, blowUp, helisUp, BARREL_HALF_X, BARREL_HALF_Z } from "./entities/cops.js";
+import { makeCopsSystem, updateCops, drawCops, checkBarrelHit, blowUp, helisUp, BARREL_HALF_X, BARREL_HALF_Z, drawTakedownBoom, TAKEDOWN_BOOM_S } from "./entities/cops.js";
 import { makeScenerySystem, updateScenery, drawScenery, drawSceneryLights } from "./scenery.js";
 import {
   drawTitleScreen, drawPaused, drawCountdown, drawTutorialOverlay, drawSteerHints, drawShieldMsg,
@@ -131,7 +131,8 @@ const g = {
   nitroFlash: 0,         // the thick edge frame the instant a boost fires
   unleashFlash: 0,       // one-shot full-frame flash on a tap-fired boost
   nitrosUsed: 0,
-  bumpFx: [],            // live paint-trading sparks: { sx, sy, age }
+  bumpFx: [],            // live paint-trading sparks: { sx, sy, age, big }
+  takedownFx: [],        // YOUR takedowns going up: { r: the rival, age } (cops.drawTakedownBoom)
   shieldMsg: "",         // the big transient call-out (NITRO!, 2ND PLACE ...)
   shieldMsgTimer: 0,
   msgGold: false,        // ...drawn gold for a podium
@@ -479,6 +480,7 @@ function newRaceSetup() {
   g.holdOn = false;      // a both-sides nitro burn is running
   g.holdTip = !holdTipDone();
   g.bumpFx = [];
+  g.takedownFx = [];
   g.biomeBannerTimer = 0;
   g.biomeFlash = 0;
   g.shieldMsg = "";
@@ -639,7 +641,8 @@ function onBump(a, b, kind) {
   const mid = { z: (a.z + b.z) / 2, x: (a.x + b.x) / 2 };
   const s = project(g.map, p.z, p.x, mid);
   if (s && s.sy > 9 && s.sy < H - 22) {
-    g.bumpFx.push({ sx: s.sx, sy: s.sy, age: 0 });
+    // (a SIDE-SLAM you're in throws the bigger burst)
+    g.bumpFx.push({ sx: s.sx, sy: s.sy, age: 0, big: kind === "slam" && (a === p || b === p) });
     if (g.bumpFx.length > 8) g.bumpFx.shift();
   }
   if (a === p || b === p) sfxBump(panFor((a === p ? b : a).x));
@@ -663,6 +666,11 @@ function rivalCrashed(r, what) {
     buzz([20, 50, 25]);
     if (again) { addNitro(1); callout("TAKEDOWN X2!", 1.6, true); }
     else { callout("TAKEDOWN!", 1.4, true); addNitro(RACE.takedownNitro); }
+    // ...and it goes up, on the car as it spins out (drawn in drawWorld).
+    if (Math.abs(r.z - g.player.z) < 100) {
+      g.takedownFx.push({ r, age: 0 });
+      if (g.takedownFx.length > 4) g.takedownFx.shift();
+    }
     if (r.out) callout("WRECKED!", 1.6, true);
   } else if (r.out && !g.finished) callout(r.name + " OUT!", 1.6, true);
 }
@@ -810,6 +818,7 @@ function watchStart(rel) {
     if (rel < 0) p.launchKick = RACE.startKick;
     else p.speed += RACE.startKick;
     callout("PERFECT START!", 1.2, true);
+    p.tyreSmoke = RACE.perfectSmokeS;        // the rear tyres light up off the line
     sfxPerfect();
     buzz(20);
   }
@@ -1285,9 +1294,15 @@ function decayFx(dt) {
   if (g.perfectTimer > 0) g.perfectTimer = Math.max(0, g.perfectTimer - dt);
   for (let i = g.bumpFx.length - 1; i >= 0; i--) {
     g.bumpFx[i].age += dt;
-    if (g.bumpFx[i].age >= 0.25) g.bumpFx.splice(i, 1);
+    if (g.bumpFx[i].age >= bumpLife(g.bumpFx[i])) g.bumpFx.splice(i, 1);
+  }
+  for (let i = g.takedownFx.length - 1; i >= 0; i--) {
+    g.takedownFx[i].age += dt;
+    if (g.takedownFx[i].age >= TAKEDOWN_BOOM_S) g.takedownFx.splice(i, 1);
   }
 }
+// How long a burst of sparks lasts (a side-slam's a little longer).
+function bumpLife(f) { return f.big ? 0.35 : 0.25; }
 
 function updatePaused() {
   // Keyboard shortcuts; the on-screen pause menu (RESUME/RESTART/QUIT) handles taps.
@@ -1326,10 +1341,16 @@ function drawWorld() {
   drawNightShade(ctx, ns, beamAnchor(p, g.map, ns));
   drawSceneryLights(ctx, g.scenery, g.map, p.z, ns);
   drawNightLights(ctx, g.traffic, g.map, p.z, p.x, ns);
+  drawNearMissFlash(ctx, g.traffic, g.map, p.z, p.x);
   drawRacerLights(ctx, g.racers, g.map, p.z, p.x, ns.on && ns.dark > 0.2, lightsGlow(ns));
   // The choppers, their barrels and reticles, over the night (a burning barrel
   // you can't see in the dark would be a cheap crash).
   drawCops(ctx, g.cops, g.map, p.z, p.x);
+  // Your takedowns going up, on the wrecks.
+  for (const f of g.takedownFx) {
+    const s = project(g.map, p.z, p.x, f.r);
+    if (s) drawTakedownBoom(ctx, f.age / TAKEDOWN_BOOM_S, s.sx, s.sy);
+  }
   drawPlayer(ctx, p, g.map);
   drawPlayerLights(ctx, p, g.map, ns);
 }
@@ -1455,7 +1476,7 @@ function render() {
       rect(ctx, 0, 9, 3, H - 34, c);
       rect(ctx, W - 3, 9, 3, H - 34, c);
     }
-    for (const f of g.bumpFx) drawBumpSparks(ctx, f.age / 0.25, f.sx, f.sy);
+    for (const f of g.bumpFx) drawBumpSparks(ctx, f.age / bumpLife(f), f.sx, f.sy, f.big);
     drawRivalMarkers(ctx, rivalMarks());
     if (g.perfectTimer > 0) drawPerfect(ctx, g.perfectTimer, (W / 2 + g.map.biasX + g.player.x) | 0);
     if (g.biomeBannerTimer > 0) drawBiomeBanner(ctx, g.biomeName, g.biomeBannerTimer, true);

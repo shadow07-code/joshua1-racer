@@ -253,13 +253,18 @@ function sysWithCars() {
 
   // NITROUS flames: only while boosting, nitrous blue (not fire orange), behind
   // the car; and no aura ring round it any more (it signalled invincibility).
-  const draw = (boost) => { p.boost = boost; p.invuln = 0; reset(); player.drawPlayer(ctx, p, map); return REC.filter(r => r.c !== "IMG"); };
+  // (Since the visual overhaul's phase 3 the flames are hand-pixelled frames,
+  // blitted: verify_look H1/H2 check the art; here, when and where.)
+  const draw = (boost) => { p.boost = boost; p.invuln = 0; reset(); player.drawPlayer(ctx, p, map); return REC.slice(); };
   const off = draw(0), on = draw(3);
-  add("no flames without a boost", off.length === 0, `${off.length} draws`);
+  const FR = player.NITRO_FRAMES, inks = new Set(FR.flat(2).filter(v => v >= 0));
+  const flames = (L) => L.filter(r => r.c === "IMG" && r.w === FR[0][0].length && r.h === FR[0].length);
+  const fills = (L) => L.filter(r => r.c !== "IMG");
+  add("no flames without a boost", flames(off).length === 0 && fills(off).length === 0, `${flames(off).length} flames, ${fills(off).length} fills`);
   add("boosting: blue nitrous flames, behind the car",
-    on.length > 0 && on.some(r => r.c === PALETTE[16]) && on.some(r => r.c === PALETTE[13])
-      && !on.some(r => r.c === PALETTE[9]) && on.every(r => r.y > PLAYER_Y + 4), JSON.stringify(on.slice(0, 3)));
-  add("no aura ring around the car", !on.some(r => r.y < PLAYER_Y - 8));
+    flames(on).length === 2 && flames(on).every(r => r.y > PLAYER_Y + 4) && inks.has(16) && inks.has(13) && !inks.has(9),
+    JSON.stringify(flames(on)) + " inks " + [...inks]);
+  add("no aura ring around the car", !fills(on).some(r => r.y < PLAYER_Y - 8));
   p.boost = 0; CLOCK = 0;
 }
 

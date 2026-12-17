@@ -808,8 +808,19 @@ export function drawRivalMarkers(ctx, marks) {
 // A paint-trading contact between two racers: a few sparks at the point they
 // touched, gone in a quarter of a second. Pinned to the spot, so no motion of
 // its own beyond the sparks. prog: 0 -> 1.
-export function drawBumpSparks(ctx, prog, cx, cy) {
+// `big`: a SIDE-SLAM you're in. A white-hot flash where the metal met, and a
+// fan of streaks (white, gold, orange) thrown out round it, a little longer.
+export function drawBumpSparks(ctx, prog, cx, cy, big = false) {
   if (prog < 0 || prog >= 1) return;
+  if (big) {
+    if (prog < 0.3) rect(ctx, (cx - 1) | 0, (cy - 1) | 0, 3, 3, 1);
+    const spread = 3 + prog * 11;
+    for (let i = 0; i < 10; i++) {
+      const a = i * Math.PI / 5 + 0.3, k = i % 3;
+      rect(ctx, (cx + Math.cos(a) * spread) | 0, (cy + Math.sin(a) * spread * 1.3) | 0, k === 0 ? 2 : 1, k === 1 ? 2 : 1, k === 0 ? 1 : k === 1 ? 5 : 9);
+    }
+    return;
+  }
   const spread = 2 + prog * 7;
   for (let i = 0; i < 4; i++) {
     const a = i * Math.PI / 2 + 0.6;

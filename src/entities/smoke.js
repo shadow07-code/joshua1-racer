@@ -3,6 +3,9 @@
 // Each car carries its own particle list (`car.smoke = [{x, z, age, fire}, ...]`).
 // Normal: gray smoke puffs fading dark→light. During a NITROUS BOOST: a
 // nitrous burn (blue→pale blue→white sparks) from the twin exhausts.
+// A PERFECT START lights the rear tyres up off the line (`car.tyreSmoke` s of
+// it, set by main.js): pale smoke from both, left where it was made as the car
+// pulls away, in a list of its own (`car.tyre`).
 import { project } from "../road.js";
 import { rect } from "../render.js";
 
@@ -11,6 +14,8 @@ const FIRE_LIFE = 0.35;         // fire particles burn out faster
 const EMIT_INTERVAL = 0.07;     // seconds between puffs
 const FIRE_EMIT_INTERVAL = 0.03; // fire sprays faster for a denser trail
 const MIN_EMIT_SPEED = 18;      // car must be moving for smoke to puff
+export const TYRE_LIFE = 0.8;   // a tyre-smoke puff lingers and spreads
+const TYRE_EMIT_INTERVAL = 0.05;
 
 export function updateSmoke(car, dt) {
   car.smoke = car.smoke || [];
@@ -30,9 +35,32 @@ export function updateSmoke(car, dt) {
     p.age += dt;
     if (p.age >= (p.fire ? FIRE_LIFE : PARTICLE_LIFE)) car.smoke.splice(i, 1);
   }
+  // Tyre smoke off a perfect start: from both rear wheels, whatever the speed.
+  car.tyre = car.tyre || [];
+  if (car.tyreSmoke > 0) {
+    car.tyreSmoke = Math.max(0, car.tyreSmoke - dt);
+    car._tyreTimer = (car._tyreTimer || 0) - dt;
+    if (car._tyreTimer <= 0) {
+      car._tyreTimer = TYRE_EMIT_INTERVAL;
+      for (const side of [-1, 1]) car.tyre.push({ x: car.x + side * 4 + (Math.random() - 0.5), z: car.z - 5, age: 0 });
+    }
+  }
+  for (let i = car.tyre.length - 1; i >= 0; i--) {
+    car.tyre[i].age += dt;
+    if (car.tyre[i].age >= TYRE_LIFE) car.tyre.splice(i, 1);
+  }
 }
 
 export function drawSmoke(ctx, map, playerZ, playerX, car) {
+  // Tyre smoke: a pale puff that swells and thins as it hangs in the air.
+  for (const p of car.tyre || []) {
+    const proj = project(map, playerZ, playerX, p);
+    if (!proj) continue;
+    const f = p.age / TYRE_LIFE, size = 3 + Math.round(f * 4);
+    const shade = Math.round(196 + 40 * f);
+    ctx.fillStyle = `rgba(${shade},${shade},${shade + 4},${(0.6 * (1 - f)).toFixed(3)})`;
+    ctx.fillRect((proj.sx - size / 2) | 0, (proj.sy - size / 2) | 0, size, size);
+  }
   if (!car.smoke || car.smoke.length === 0) return;
   for (const p of car.smoke) {
     const proj = project(map, playerZ, playerX, p);

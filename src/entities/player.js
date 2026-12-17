@@ -1,6 +1,6 @@
 // Player car — auto gas from a standing start, slipstream, nitrous, steer, slip.
 import { PHYS, RACE, PLAYER_Y, W } from "../config.js";
-import { drawSpriteNN, drawShadowNN, disc, rect, glow, paletteRGB } from "../render.js";
+import { drawSpriteNN, drawShadowNN, drawTintNN, rect, glow, paletteRGB } from "../render.js";
 import { roadCenterX, headlightsLit, lightsGlow } from "../road.js";
 import { selectedSprite } from "../garage.js";
 import { carAccel } from "./racers.js";
@@ -166,6 +166,7 @@ function invulnHidden(p) {
   return p.invuln > RACE.invulnSettleSeconds ? beat % 2 === 0 : beat % 4 === 0;
 }
 
+export const SLING_RIM_ALPHA = 0.75, SLING_RIM_FADE = 0.4;   // the slingshot rim (and its fade-out, s)
 export function drawPlayer(ctx, p, map) {
   if (invulnHidden(p)) return;
   const cx = roadCenterX(map, p.z, p.x, 0);
@@ -185,6 +186,15 @@ export function drawPlayer(ctx, p, map) {
   // always straight (no steering lean).
   const spr = selectedSprite();
   drawShadowNN(ctx, spr, cx + p.x - halfW + wobble, PLAYER_Y - halfH, PLAYER_SCALE);
+  // SLINGSHOT: while it carries you past, a crisp rim of light round the car
+  // (its silhouette a pixel out each way, under it), fading over its last
+  // moments. A rim, not a soft glow: a glow round the car read as clutter.
+  if (p.sling > 0) {
+    const a = SLING_RIM_ALPHA * Math.min(1, p.sling / SLING_RIM_FADE);
+    for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      drawTintNN(ctx, spr, cx + p.x - aw + wobble + ox, PLAYER_Y - ah - lift + oy, sc, 13, a);
+    }
+  }
   drawSpriteNN(ctx, spr, cx + p.x - aw + wobble, PLAYER_Y - ah - lift, sc);
   if (lift > 0) return;                  // no fence sparks in the air
   // (No combo glow around the car — the red/orange underglow + exhaust streaks
@@ -251,20 +261,25 @@ export function beamAnchor(p, map, ns) {
   };
 }
 
-// Twin nitrous flames out the back of the car — flickering orange/yellow tongues.
-// NITROUS flames from the twin exhausts while a boost runs: blue tongues with a
-// pale-blue core and a white spit, the colour of a nitrous burn (and not the
-// orange of the fire a crash or a barrel makes). Pinned to the car, so the
-// flicker adds no optic flow.
+// NITROUS flames from the twin exhausts while a boost runs, the colour of a
+// nitrous burn (not the orange of the fire a crash or a barrel makes): hand-
+// pixelled frames, a white-hot nozzle, a pale-blue core and a blue lick that
+// ends ragged and spits. Cycled ~14 a second, the two exhausts two frames
+// apart so they never flicker in unison. Pinned to the car (the frames change
+// in place), so they add no optic flow.
+const NITRO_KEY = { b: 16, p: 13, w: 1 };
+export const NITRO_FRAMES = [
+  [".pwp.", ".pwp.", "bpwpb", "bpwpb", ".bpb.", ".bpb.", ".bpb.", "..b..", "..b..", ".....", "....."],
+  [".pwp.", "bpwpb", "bpwpb", "bpwpb", "bppb.", ".bpb.", ".bpb.", ".bb..", "..b..", "..p..", "....."],
+  [".pwp.", "bpwpb", "bpwpb", "bpppb", ".bpb.", ".bbb.", "..b..", ".....", "..b..", ".....", "....."],
+  [".pwp.", ".pwp.", "bpwpb", ".pwpb", ".bpb.", ".bpb.", "..pb.", "..b..", "..b..", "..b..", "..w.."],
+].map((rows) => rows.map((r) => [...r].map((ch) => (ch === "." ? -1 : NITRO_KEY[ch]))));
+export const NITRO_FRAME_MS = 70;
 export function drawNitroFlames(ctx, cx, baseY, t = performance.now()) {
-  const flick = (Math.sin(t / 40) + Math.sin(t / 17)) * 0.5;  // -1..1
-  for (const ox of [-3, 3]) {
-    const len = 6 + Math.round(flick * 2 + 2);
-    disc(ctx, cx + ox, baseY + 2, 2, 16);                     // blue root
-    rect(ctx, (cx + ox) | 0, baseY + 1, 1, len, 16);          // blue tongue
-    rect(ctx, (cx + ox) | 0, baseY + 1, 1, Math.max(1, len - 3), 13); // pale-blue core
-    if (flick > 0.4) rect(ctx, (cx + ox) | 0, baseY + len, 1, 2, 1);  // white spit tip
-  }
+  const f = Math.floor(t / NITRO_FRAME_MS);
+  [-3, 3].forEach((ox, i) => {
+    drawSpriteNN(ctx, NITRO_FRAMES[(f + i * 2) % NITRO_FRAMES.length], Math.round(cx + ox - 2), baseY);
+  });
 }
 
 // Hit box in (z, x) world coords.

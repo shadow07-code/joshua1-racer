@@ -7,7 +7,7 @@
 // to find the gap.
 import { PHYS, RACE, SPAWN } from "../config.js";
 import { project, VIEW_AHEAD, lightsGlow } from "../road.js";
-import { drawSpriteNN, drawShadowNN, rect, glow, headCone, paletteRGB, HEADLIGHT_RGB } from "../render.js";
+import { drawSpriteNN, drawShadowNN, drawTintNN, rect, glow, headCone, paletteRGB, HEADLIGHT_RGB } from "../render.js";
 import { TRAFFIC_SKINS, ONCOMING_SKINS, oncomingSkin } from "../sprites.js";
 
 const LANES = 5;
@@ -402,6 +402,7 @@ export function updateTraffic(sys, dt, playerZ, map, cbs, clearAheadDist = 0, al
     }
     c.z += c.speed * dt;
     if (c.flinchT > 0) c.flinchT = Math.max(0, c.flinchT - dt);
+    if (c.nmFlash > 0) c.nmFlash = Math.max(0, c.nmFlash - dt);
 
     // CONTACT jolt (see knockCar) — eased out, never off the tarmac.
     if (c.knock) {
@@ -513,6 +514,7 @@ export function updateTraffic(sys, dt, playerZ, map, cbs, clearAheadDist = 0, al
           const side = Math.sign(c.x - (cbs?.playerX ?? 0));
           cbs?.onNearMiss?.(tightness, daylight, side);
           if (daylight <= RACE.shaveWhooshPx) flinch(c, side, daylight <= RACE.shavePerfectPx ? 2 : 1);
+          c.nmFlash = daylight <= RACE.shavePerfectPx ? NM_FLASH_PERFECT_S : NM_FLASH_S;   // (drawNearMissFlash)
         }
       }
     }
@@ -630,6 +632,20 @@ export function drawTraffic(ctx, sys, map, playerZ, playerX) {
         rect(ctx, sx0 + (sig > 0 ? c.skin.w - 3 : 1), sy0 + c.skin.tailRow, 2, 2, SIGNAL_IDX);
       }
     }
+  }
+}
+
+// ── NEAR-MISS FLASH ── A car you've just shaved flashes white for a moment
+// (a PERFECT shave a little longer), fading out: its silhouette laid over it,
+// on the car as it twitches. Drawn after the night shade, so it reads at night.
+export const NM_FLASH_S = 0.15, NM_FLASH_PERFECT_S = 0.22, NM_FLASH_ALPHA = 0.75;
+export function drawNearMissFlash(ctx, sys, map, playerZ, playerX) {
+  for (const c of sys.list) {
+    if (!(c.nmFlash > 0) || c.smashed) continue;
+    const p = project(map, playerZ, playerX, c);
+    if (!p) continue;
+    const hx = skinHalfX(c.skin), hz = skinHalfZ(c.skin);
+    drawTintNN(ctx, c.skin.spr, p.sx + flinchDx(c) - hx, p.sy - hz, c.skin.scale, 1, NM_FLASH_ALPHA * Math.min(1, c.nmFlash / NM_FLASH_S));
   }
 }
 

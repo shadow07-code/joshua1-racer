@@ -154,6 +154,42 @@ export function drawCharredNN(ctx, sprite, dx, dy, factor = 1, alpha = 0.6) {
   ctx.imageSmoothingEnabled = prev;
 }
 
+// The sprite's silhouette in ONE palette colour, laid at `alpha`: a white
+// flash over a car you shaved, or (a pixel out each way, under the car) a
+// crisp rim of light. Scaled like drawSpriteNN.
+const _tintCache = new Map();
+function tintToCanvas(sprite, idx) {
+  let per = _tintCache.get(sprite);
+  if (!per) { per = new Map(); _tintCache.set(sprite, per); }
+  let cv = per.get(idx);
+  if (cv) return cv;
+  let w = 0;
+  for (const row of sprite) if (row.length > w) w = row.length;
+  const h = sprite.length;
+  cv = document.createElement("canvas");
+  cv.width = w; cv.height = h;
+  const c = cv.getContext("2d");
+  c.fillStyle = PALETTE[idx];
+  for (let r = 0; r < h; r++) {
+    const row = sprite[r];
+    for (let x = 0; x < row.length; x++) if (row[x] >= 0) c.fillRect(x, r, 1, 1);
+  }
+  per.set(idx, cv);
+  return cv;
+}
+export function drawTintNN(ctx, sprite, dx, dy, factor = 1, idx = 1, alpha = 1) {
+  if (!(alpha > 0)) return;
+  const cv = tintToCanvas(sprite, idx);
+  const w = Math.max(1, Math.round(cv.width * factor));
+  const h = Math.max(1, Math.round(cv.height * factor));
+  const prev = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.drawImage(cv, Math.round(dx), Math.round(dy), w, h);
+  ctx.globalAlpha = 1;
+  ctx.imageSmoothingEnabled = prev;
+}
+
 // ── LIGHT AFTER DARK ────────────────────────────────────────────────────────
 // Lamps are drawn after the night shade (main.js drawWorld), so they shine
 // through it. These add the GLOW round them: translucent fills in the light's

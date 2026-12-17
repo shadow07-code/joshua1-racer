@@ -70,6 +70,7 @@ const tap = (k = "ArrowLeft") => { H.key(k); H.tick(); H.key(k, "keyup"); };
   const banner = () => REC.list.some((o) => o.x === 0 && o.y === COUNTDOWN_CY - 30 && o.w === W && o.h === 60);
   runTo(0.3); REC.on = true; REC.list.length = 0; H.tick(); REC.on = false;
   const up = banner();
+  const plainSmoke = (g.player.tyre || []).length;   // (S5b: no tyre smoke without the perfect start)
   runTo(RACE.goShowS + 0.1); REC.on = true; REC.list.length = 0; H.tick(); REC.on = false;
   add("S3 GO! stays up a moment into the race, then goes", up && !banner());
   const noTap = g.startCall === "none" && !["PERFECT START!", "TOO EARLY!"].includes(g.shieldMsg);
@@ -90,7 +91,18 @@ const tap = (k = "ArrowLeft") => { H.key(k); H.tick(); H.key(k, "keyup"); };
   add("S5 a tap right on GO: PERFECT START!, and the car leaves the line already rolling",
     call === "perfect" && msg === "PERFECT START!" && gold && kicked >= RACE.startKick && kicked < RACE.startKick + 1
     && H.audioCalls("sfxPerfect").length > pf0 && buzzes.length > bz0, `${call} ${msg} ${kicked.toFixed(2)} m/s`);
-  g.racers.length = 0; runTo(3);
+  g.racers.length = 0;
+  // ...and the rear tyres light up off the line: smoke from both, left where it
+  // was made, for RACE.perfectSmokeS.
+  const puffs = (g.player.tyre || []).slice(), side = puffs.map((q) => Math.sign(Math.round(q.x - g.player.x)));
+  const t0 = relNow();
+  until(() => !(g.player.tyreSmoke > 0), 90);
+  const smokeFor = relNow() - t0 + 2 / 60;
+  add("S5b ...its rear tyres smoke off the line: puffs behind both rear wheels, for RACE.perfectSmokeS (none on a plain start)",
+    puffs.length >= 2 && side.includes(-1) && side.includes(1) && puffs.every((q) => q.z < g.player.z)
+      && Math.abs(smokeFor - RACE.perfectSmokeS) < 0.06 && plainSmoke === 0,
+    `${puffs.length} puffs, sides ${side}, smoked ${smokeFor.toFixed(2)} s, plain start ${plainSmoke}`);
+  runTo(3);
   const gain = g.player.z - zPlain;
   add("S6 ...a real head start: well clear of a plain start 3 s in", gain > 10 && gain < 20, `+${gain.toFixed(1)} m`);
 

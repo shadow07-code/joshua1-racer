@@ -1,6 +1,6 @@
 // Verifies the feel systems that carried over into the racing game, against
 // the REAL main.js (see harness.mjs). Racing itself is tested in verify_race.
-globalThis.__EXTRA_EXPORTS = ["updateWreck"];
+globalThis.__EXTRA_EXPORTS = ["updateWreck", "onBump", "rivalCrashed"];
 const H = await import("./harness.mjs");
 const { M, REC } = H;
 const { g, STATES } = M;
@@ -31,7 +31,7 @@ const fresh = (settle = 0) => {
   }
 };
 const liveCar = () => g.traffic.list.find((c) => !c.smashed && !c.oncoming);
-const sections = (process.argv[2] || "0123456789abcdef").split("");
+const sections = (process.argv[2] || "0123456789abcdefg").split("");
 
 // Isolate the road: no spawns, no wrong-way cars — only what a test places.
 let SKIN = null;
@@ -497,6 +497,79 @@ if (sections.includes("f")) {
   add("f1 at night the street lamps glow and pool light on the verge, drawn over the night shade (none by day)",
     shade >= 0 && pool > shade && halo > shade && first(day, "255,214,130") < 0 && first(day, "252,196,24") < 0,
     `shade #${shade}, pool #${pool}, halo #${halo}`);
+}
+
+// ═══ g. YOUR CAR'S EFFECTS ARE WIRED IN (visual overhaul phase 3) ═══════════
+// verify_look H checks how they draw; this checks the game makes them when it
+// should, and draws them where they belong (over the night, where it's dark).
+if (sections.includes("g")) {
+  const { makeRacer } = await import("../src/entities/racers.js");
+  const { TAKEDOWN_BOOM_S } = await import("../src/entities/cops.js");
+  const { NM_FLASH_S, NM_FLASH_ALPHA } = await import("../src/entities/traffic.js");
+  const { SLING_RIM_ALPHA } = await import("../src/entities/player.js");
+  const { project } = await import("../src/road.js");
+  fresh(3); quietRoad();
+  const p = g.player;
+  const frame = () => { REC.on = true; REC.list.length = 0; H.tick(); REC.on = false; return REC.list.slice(); };
+  const shadeAt = (L) => L.findIndex((o) => String(o.c).startsWith("rgba(6,10,38,"));
+  const rival = (dz, dx, id) => Object.assign(makeRacer({ id, name: "R" + id, carId: "f", sprite: SKIN.spr, swatch: 6, z: p.z + dz,
+    lane: 2, halfRoad: g.map.roadHalfWidth, pace: 1, skill: 0.5 }), { x: p.x + dx });
+  // Side-slams: yours throw the big burst; a rub, or two rivals, the small one.
+  const a = rival(30, 10, 1), b = rival(30, -10, 2);
+  g.bumpFx.length = 0;
+  M.onBump(p, a, "slam"); const yours = g.bumpFx.at(-1);
+  M.onBump(a, b, "slam"); const theirs = g.bumpFx.at(-1);
+  M.onBump(p, a, "side"); const rub = g.bumpFx.at(-1);
+  const burst = frame().filter((o) => o.w === 3 && o.h === 3 && o.c === WHITE);
+  add("g1 a side-slam you're in throws the big white-hot burst where you met; a rub, or two rivals slamming, the small sparks",
+    yours?.big === true && theirs?.big === false && rub?.big === false && burst.length === 1
+      && Math.abs(burst[0].x + 1 - yours.sx) <= 1 && Math.abs(burst[0].y + 1 - yours.sy) <= 1,
+    `big ${yours?.big}/${theirs?.big}/${rub?.big}, ${burst.length} bursts`);
+  H.run(0.28);
+  const mid = [yours, theirs, rub].filter((f) => g.bumpFx.includes(f));
+  H.run(0.1);
+  add("g2 ...and the big burst hangs on a little longer", mid.length === 1 && mid[0] === yours && !g.bumpFx.includes(yours),
+    `${mid.length} left at 0.28 s`);
+  // Your takedown goes up on the wreck, over the night.
+  const vic = rival(20, 24, 3);
+  g.raceTime = 52;
+  vic.youHitAt = g.raceTime;
+  M.rivalCrashed(vic, { x: vic.x, z: vic.z + 3 });
+  const fx = g.takedownFx.at(-1);
+  const L3 = frame(), sh3 = shadeAt(L3), s3 = project(g.map, p.z, p.x, vic);
+  const ringPx = (dx, dy) => L3.findIndex((o, i) => i > sh3 && o.w === 1 && o.h === 1 && o.c === WHITE
+    && o.x === ((s3.sx + dx) | 0) && o.y === ((s3.sy + dy) | 0));
+  const ring = [[5, 0], [-5, 0], [0, 5], [0, -5]].map(([dx, dy]) => ringPx(dx, dy));
+  add("g3 your takedown goes up on the wreck, its shockwave drawn over the night shade",
+    fx && fx.r === vic && sh3 >= 0 && ring.every((i) => i > sh3), `fx on the rival ${fx?.r === vic}, shade #${sh3}, ring at ${ring}`);
+  H.run(TAKEDOWN_BOOM_S + 0.05);
+  add("g4 ...and it's over in TAKEDOWN_BOOM_S", g.takedownFx.length === 0, `${g.takedownFx.length} left`);
+  // A car you shave flashes, over the night.
+  H.run(0.6);
+  nearMiss(12);
+  const c = g.traffic.list.at(-1), t5 = c.nmFlash;
+  const flashOf = (L) => { const sh = shadeAt(L); return L.filter((o, i) => i > sh && o.c === "IMG" && o.a > 0 && o.a < 1
+    && L.some((q, j) => j < sh && q.c === "IMG" && q.a === 1 && q.x === o.x && q.y === o.y && q.w === o.w && q.h === o.h)); };
+  const L5 = frame(), f5 = flashOf(L5);
+  H.run(NM_FLASH_S + 0.1);
+  const f6 = flashOf(frame());
+  add("g5 a car you shave flashes white for a moment, on the car and over the night shade, then it's gone",
+    t5 > 0 && f5.length === 1 && f5[0].a > NM_FLASH_ALPHA * 0.5 && f5[0].a <= NM_FLASH_ALPHA + 1e-9 && f6.length === 0 && c.nmFlash === 0,
+    `flash ${t5}, ${f5.length} blit(s) a ${f5[0]?.a}, after ${f6.length}`);
+  // A slingshot rims your car.
+  const rimOf = (L) => {
+    for (let i = 0; i + 4 < L.length; i++) {
+      const q = L.slice(i, i + 5);
+      if (q.every((o) => o.c === "IMG") && q.slice(0, 4).every((o) => Math.abs(o.a - SLING_RIM_ALPHA) < 1e-9) && q[4].a === 1)
+        return q.slice(0, 4).map((o) => (o.x - q[4].x) + "," + (o.y - q[4].y)).sort().join(" ");
+    }
+    return "";
+  };
+  const plain = rimOf(frame());
+  p.sling = 1;
+  const slung = rimOf(frame());
+  add("g6 a slingshot rims your car in light (a pixel out each way), and not otherwise", slung === "-1,0 0,-1 0,1 1,0" && plain === "",
+    `with "${slung}", without "${plain}"`);
 }
 
 // ═══ report ══════════════════════════════════════════════════════════════════
