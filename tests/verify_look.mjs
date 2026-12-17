@@ -2,7 +2,8 @@
 // the light, wheel-path wear on the asphalt, a horizon haze that fades instead
 // of dithering, exhaust that reads as air rather than debris, and a neon
 // title whose road stays still. F (2026-12-17): the roadside props; G: the
-// lights after dark; H: the effects on and round your car.
+// lights after dark; H: the effects on and round your car; I: the HUD and
+// screens (speed colour, bevels, zone title cards, the podium).
 import { pathToFileURL, fileURLToPath } from "node:url";
 import path from "node:path";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");   // the repo root
@@ -455,6 +456,140 @@ const sameSet = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
       && Math.abs(full[0].a - traffic.NM_FLASH_ALPHA) < 1e-9 && Math.abs((half[0] || {}).a - traffic.NM_FLASH_ALPHA / 2) < 1e-9
       && none.length === 0 && wreck.length === 0,
     `${full.length} flash at ${full[0] && full[0].x},${full[0] && full[0].y} a ${full[0] && full[0].a} (car at ${bodyN.x},${bodyN.y}), half ${(half[0] || {}).a}`);
+}
+
+// ══ I. HUD AND SCREENS (visual overhaul, phase 4) ════════════════════════════
+// The speed readout warms with your speed; the strips and gauges are bevelled
+// plates and wells; each zone's title card carries its own emblem in the old
+// plate's rows; the results stand in front of a city with a podium, and none
+// of that backdrop gets behind the table.
+{
+  const hud = await imp("src/hud.js");
+  const { selectedSprite } = await imp("src/garage.js");
+  CLOCK = 1000;
+  const C = (i) => PALETTE[i];
+  const top = PHYS.topSpeedKmh || 200;
+  const base = { place: 3, total: 6, gap: 1.2, lead: false, pct: 0.4, time: 61.5, speed: PHYS.maxSpeed,
+    lives: 3, nitro: 0, boostFrac: 0, ready: false, draft: 0,
+    field: [{ p: 0.4, swatch: 6, isPlayer: true }, { p: 0.42, swatch: 16, isPlayer: false }] };
+  const pt = H - 22;
+
+  // I1-I2: the speed readout's colour.
+  const ramp = [0, 0.3, 0.5, 0.75, 0.93, 1, 1.15].map((f) => hud.speedIdx(Math.round(f * top), top));
+  add("I1 the speed readout warms with speed: white, pale yellow, gold, orange flat out, nitrous blue past the top",
+    ramp.join() === [1, 1, 21, 5, 9, 9, 13].join(), ramp.join(" "));
+  const digitCols = (f) => {
+    reset(); hud.drawRaceHud(ctx, { ...base, speed: PHYS.maxSpeed * f });
+    return [...new Set(REC.filter((r) => r.x >= 14 && r.x < 26 && r.y >= pt + 9 && r.y < pt + 14 && r.w === 1 && r.h === 1).map((r) => r.c))];
+  };
+  const shown = [0.3, 0.6, 0.8, 0.97, 1.1].map((f) => [digitCols(f), C(hud.speedIdx(Math.round(f * top), top))]);
+  add("I2 ...and the HUD paints the km/h in it", shown.every(([cols, want]) => cols.length === 1 && cols[0] === want),
+    shown.map(([c, w]) => c.join("/") + " want " + w).join(", "));
+
+  // I3-I4: bevels. The top strip is a raised plate (a lit top edge, a shaded
+  // bottom one), and the four gauges sit in recessed wells (shaded top and
+  // left, lit bottom and right) with everything they show inside them.
+  reset(); hud.drawRaceHud(ctx, base);
+  const at = (x, y, w, h, c) => REC.some((r) => r.x === x && r.y === y && r.w === w && r.h === h && r.c === C(c));
+  const stripOk = at(-1, 0, W + 2, 1, 36) && at(-1, 8, W + 2, 1, 0);
+  const wellsOk = hud.HUD_WELLS.every(([x, w]) => at(x, pt + 4, w, 1, 0) && at(x, pt + 4, 1, 17, 0)
+    && at(x, pt + 20, w, 1, 36) && at(x + w - 1, pt + 4, 1, 17, 36));
+  const apart = hud.HUD_WELLS.every(([x, w], i) => x >= 0 && x + w <= W && (i === 0 || x >= hud.HUD_WELLS[i - 1][0] + hud.HUD_WELLS[i - 1][1]));
+  add("I3 the top strip is a raised plate and the four gauges sit in their own recessed wells", stripOk && wellsOk && apart,
+    `strip ${stripOk}, wells ${wellsOk}, apart ${apart}`);
+  const FRAME = new Set([C(28), C(33), C(36), C(0), C(34)]);
+  const content = REC.filter((r) => r.y >= pt + 5 && r.y + r.h <= pt + 20 && !FRAME.has(r.c));
+  const strays = content.filter((r) => !hud.HUD_WELLS.some(([x, w]) => r.x >= x + 1 && r.x + r.w <= x + w - 1));
+  add("I4 ...with every readout inside its well", content.length > 40 && strays.length === 0,
+    `${content.length} readout fills, strays ${strays.slice(0, 3).map((r) => r.x + "," + r.y + "+" + r.w).join(" ")}`);
+
+  // I5-I8: the zone title card.
+  const card = (name, low = true, clock = 1000, timer = 1.6) => { CLOCK = clock; reset(); hud.drawBiomeBanner(ctx, name, timer, low); CLOCK = 1000; return REC.slice(); };
+  const cy = 42;
+  const names = road.BIOMES.map((b) => b.name);
+  const emblemPx = (fills) => {
+    const xs = fills.map((r) => r.x), x0 = Math.min(...xs);
+    return fills.filter((r) => r.w === 1 && r.h === 1 && r.x >= x0 + 3 && r.x < x0 + 10 && r.y >= cy && r.y < cy + 7).map((r) => (r.x - x0) + "," + (r.y - cy) + "," + r.c).sort().join(" ");
+  };
+  const emb = names.map((n) => emblemPx(card(n)));
+  add("I5 every zone's title card carries an emblem, and no two zones share one",
+    names.every((n) => !!hud.zoneEmblem(n)) && emb.every((e) => e.split(" ").length >= 20) && new Set(emb).size === emb.length,
+    names.map((n, i) => n + " " + (emb[i] ? emb[i].split(" ").length : 0) + " px").join(", "));
+  const rowsOk = names.every((n) => card(n).every((r) => r.y >= cy - 2 && r.y + r.h <= cy + 9));
+  const highOk = names.every((n) => card(n, false).every((r) => r.y >= 14 && r.y + r.h <= 25));
+  const centred = names.every((n) => { const f = card(n), l = Math.min(...f.map((r) => r.x)), rr = Math.max(...f.map((r) => r.x + r.w)); return Math.abs((l + rr) - W) <= 1; });
+  add("I6 ...in the old plate's 11 rows (both heights), centred", rowsOk && highOk && centred, `rows ${rowsOk}, high ${highOk}, centred ${centred}`);
+  const bevel = names.every((n) => { const f = card(n), l = Math.min(...f.map((r) => r.x)), rr = Math.max(...f.map((r) => r.x + r.w));
+    return f.some((r) => r.x === l && r.y === cy - 1 && r.h === 9 && r.c === C(36)) && f.some((r) => r.x === rr - 1 && r.y === cy - 1 && r.h === 9 && r.c === C(0)); });
+  const blinks = card("COAST", true, 0, 0.5).length === 0 && card("COAST", true, 90, 0.5).length > 0 && card("COAST", true, 0, 1.6).length > 0;
+  let plain = false;
+  try { const f = card("NOWHERE"); plain = f.length > 0 && !f.some((r) => r.w === 9 && r.h === 9); } catch (e) { plain = false; }
+  add("I7 ...bevelled (a lit left edge, a shaded right one), still blinking out at the end", bevel && blinks, `bevel ${bevel}, blink ${blinks}`);
+  add("I8 a zone without an emblem still gets a plain card", plain);
+
+  // I9-I12: the podium.
+  // Three liveries that can't be mistaken for one another (or for yours):
+  // the garage cars share a shape, so they're told apart by their paint.
+  const { carSprite, getSelectedId } = await imp("src/garage.js");
+  const paint = (spr) => spr.flatMap((row, y) => row.map((v, x) => (v >= 0 ? x + "," + y + "," + v : null))).filter(Boolean).join(" ");
+  const picks = [];
+  for (const id of ["jade", "phantom", "sunburst", "elevate", "midnight", "chrome", "rosso"]) {
+    if (id === getSelectedId()) continue;
+    const s = carSprite(id);
+    if (![selectedSprite(), ...picks].some((p) => paint(p) === paint(s))) picks.push(s);
+    if (picks.length === 3) break;
+  }
+  const [sprA, sprB, sprC] = picks;
+  const mkRows = (playerPlace) => {
+    const rv = [["VIPER", sprA], ["BLAZE", sprB], ["NOVA", sprC], ["RAZOR", sprA], ["JET", sprB]].map(([n, s], i) => ({ name: n, swatch: 16, isPlayer: false, sprite: s, time: 60 + i }));
+    const me = { name: "PLAYER1", swatch: 6, isPlayer: true, sprite: null, time: 59 };
+    if (playerPlace) rv.splice(playerPlace - 1, 0, me); else { me.time = Infinity; rv.push(me); }
+    rv.forEach((r, i) => { if (Number.isFinite(r.time)) r.time = 60 + i; });
+    return rv;
+  };
+  const res = (playerPlace, extra = {}) => ({ raceId: 3, raceName: "HARBOUR RUN", rows: mkRows(playerPlace), place: playerPlace || null, dnf: !playerPlace,
+    time: 61, newBest: false, unlockedNext: 0, nextId: 0, need: 3, lastRace: false, ...extra });
+  const shot = (r) => { reset(); hud.drawRaceResults(ctx, r); return REC.slice(); };
+  const edgeOf = (f, c) => f.filter((r) => r.w === hud.PODIUM.stepW && r.h === 1 && r.c === C(c));
+  const steps = (f) => [5, 2, 9].map((c) => edgeOf(f, c)[0]).filter(Boolean);
+  const s1 = shot(res(1));
+  const [g1, g2, g3] = steps(s1);
+  const podiumOk = !!(g1 && g2 && g3) && g1.y < g2.y && g2.y < g3.y && g2.x < g1.x && g1.x < g3.x && Math.abs(g1.x + hud.PODIUM.stepW / 2 - W / 2) <= 1;
+  add("I9 the results stand a podium in the street: 1st tallest in the middle (gold), 2nd left (silver), 3rd right (bronze)", podiumOk,
+    [g1, g2, g3].map((g) => g ? g.x + "," + g.y : "-").join(" | "));
+  const carOn = (f, step, spr) => {
+    if (!step || !spr) return false;
+    const got = new Set();
+    for (const r of f) if (r.w === 1 && r.h === 1 && r.x >= step.x + 3 && r.x < step.x + 13 && r.y >= step.y - spr.length && r.y < step.y)
+      got.add((r.x - step.x - 3) + "," + (r.y - step.y + spr.length) + "," + r.c);
+    return spr.every((row, y) => row.every((v, x) => v < 0 || got.has(x + "," + y + "," + C(v))));
+  };
+  const mine = selectedSprite();
+  const s3 = shot(res(3)), [h1, h2, h3] = steps(s3);
+  const carsOk = carOn(s1, g1, mine) && carOn(s1, g2, sprA) && carOn(s1, g3, sprB) && carOn(s3, h1, sprA) && carOn(s3, h2, sprB) && carOn(s3, h3, mine);
+  add("I10 ...with the top three cars parked on their steps (yours in your livery)", carsOk,
+    `win: ${carOn(s1, g1, mine)}/${carOn(s1, g2, sprA)}/${carOn(s1, g3, sprB)}, 3rd: ${carOn(s3, h1, sprA)}/${carOn(s3, h2, sprB)}/${carOn(s3, h3, mine)}`);
+  // The table stays readable: no city, podium or car pixel behind any line of
+  // it, in every layout (a DNF, a long daily card, a board line).
+  const clear = (r) => {
+    const f = shot(r);
+    const bi = f.findIndex((q) => q.x === 0 && q.w === W && q.h === 22 && q.c === C(28));
+    const scene = f.slice(0, bi), table = f.slice(bi);
+    const street = scene.find((q) => q.x === 0 && q.w === W && q.c === C(34) && q.y + q.h === H);
+    const hz = street ? street.y : H;
+    const SKY = new Set([27, 28, 29, 30, 31].map(C));                      // the glow (and its dither) is only sky
+    const props = scene.filter((q) => q.w < W && !SKY.has(q.c) && !(q.w === 1 && q.h === 1 && (q.c === C(36) || q.c === C(38)) && q.y < hz - 52));
+    const tableBottom = Math.max(...table.map((q) => q.y + q.h));
+    const propsTop = Math.min(...props.map((q) => q.y));
+    return { ok: bi > 0 && !!street && propsTop >= tableBottom, txt: `table to ${tableBottom}, props from ${propsTop}, street ${hz}` };
+  };
+  const layouts = [res(1), res(5), res(0), res(2, { daily: true, day: "2026-12-17", streak: 3, streakUp: true, tries: 2, first: 64, best: 61 }),
+    res(1, { board: { state: "ok", rank: 2, total: 40, pb: true } })];
+  const cl = layouts.map(clear);
+  add("I11 ...and none of the backdrop rises behind the table, whatever the layout", cl.every((c) => c.ok), cl.map((c) => c.txt).join(" | "));
+  const plainRows = res(1); plainRows.rows.forEach((r) => { r.sprite = null; r.isPlayer = false; });
+  let threw = null; try { shot(plainRows); hud.drawRaceResults(ctx, null); } catch (e) { threw = e.message; }
+  add("I12 rows without cars (and no results at all) still draw", threw === null, threw || "");
 }
 
 console.log("");

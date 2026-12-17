@@ -120,11 +120,12 @@ function drawSign(ctx, cx, bottom, word, tube, glow, core, t, flicker) {
   for (let i = 0; i < word.length; i++) text(ctx, word[i], x + 2, top + 2 + i * 6, off ? 36 : core, 1);
 }
 
-function drawSkyline(ctx, t) {
-  const hz = TITLE_HORIZON;
+// `hz` is the street the city stands on and `k` scales its heights: the
+// results screen stands a half-height city on a lower street (no signs).
+function drawSkyline(ctx, t, hz = TITLE_HORIZON, k = 1) {
   // Far towers: silhouettes a shade off the sky, a few dim windows.
-  for (const [x, w, h, ant] of FAR_TOWERS) {
-    const top = hz - h;
+  for (const [x, w, h0, ant] of FAR_TOWERS) {
+    const h = Math.round(h0 * k), top = hz - h;
     rect(ctx, x, top, w, h, 35);
     for (let wy = top + 3; wy < hz - 2; wy += 4) {
       for (let wx = x + 1; wx < x + w - 1; wx += 2) {
@@ -139,13 +140,13 @@ function drawSkyline(ctx, t) {
   }
   // Near blocks: black against the haze, a dim roof line, lit windows in the
   // city's neon colours (a few twinkle), and a neon strip down some edges.
-  NEAR_BLOCKS.forEach(([x, w, h, sign], i) => {
-    const top = hz - h;
+  NEAR_BLOCKS.forEach(([x, w, h0, sign], i) => {
+    const h = Math.round(h0 * k), top = hz - h;
     rect(ctx, x, top, w, h, 34);
     rect(ctx, x, top, w, 1, 36);
     if (i % 4 === 1) rect(ctx, x, top + 2, 1, (h * 0.6) | 0, 32);
     if (i % 4 === 3) rect(ctx, x + w - 1, top + 2, 1, (h * 0.6) | 0, 33);
-    if (sign) return;                         // the sign is this block's face
+    if (sign && k === 1) return;              // the sign is this block's face
     for (let wy = top + 3; wy < hz - 2; wy += 4) {
       for (let wx = x + 2; wx < x + w - 2; wx += 3) {
         let lit = (((wx * 31 + wy * 17) >> 1) & 7) < 3;
@@ -157,7 +158,7 @@ function drawSkyline(ctx, t) {
     }
   });
   for (const [x, w, h, sign] of NEAR_BLOCKS) {
-    if (!sign) continue;
+    if (!sign || k !== 1) continue;
     const cx = x + (w >> 1), magenta = sign === "RACE";
     drawSign(ctx, cx, hz - 6, sign, magenta ? 32 : 33, magenta ? 31 : 41, magenta ? 43 : 42, t, !magenta);
   }
@@ -602,19 +603,47 @@ export function drawPerfect(ctx, timer, cx) {
 // banner drops below the whole top stack (combo y11-22, sandwich y23-31, nitrous
 // pips y32-38). At y16 it sat ON the combo banner, and a zone change lands every
 // 50 s, usually mid-chain, so neither could be read.
+//
+// THE TITLE CARD (2026-12-17): the plate is bevelled and carries the zone's
+// emblem in a little recessed window: the skyline, the tunnel mouth with its
+// far light, a palm against the sunset, the bridge's tower and cables. The
+// same 11 rows as the old plate, so nothing under it moves.
+const ZONE_EMBLEMS = (() => {
+  const em = (face, key, rows) => ({ face, spr: rows.map((r) => [...r].map((ch) => (ch === "." ? -1 : key[ch]))) });
+  return {
+    CITY: em(28, { T: 38, d: 34, y: 5, r: 6 },
+      ["....r..", "...TT..", "TT.TT..", "Td.TdTT", "TTTTTTd", "dTyTTyT", "TTTdTTT"]),
+    TUNNEL: em(23, { s: 2, g: 3, o: 0, y: 5, a: 44 },
+      [".gsssg.", ".sooos.", "sooooos", "sooyoos", "sooooos", "sooaoos", "saayaas"]),
+    COAST: em(31, { f: 54, l: 55, t: 19, y: 5, o: 9, w: 13, b: 16 },
+      [".lfl...", "f.t.f..", "..t....", "..t..yy", "..t.yyy", "wwtwowo", "bbbbbbb"]),
+    BRIDGE: em(49, { s: 1, c: 2, d: 3, y: 5, b: 16, w: 13 },
+      ["...s...", "..csc..", ".c.s.c.", "c..s..c", "...s...", "ydydydy", "bwbbbwb"]),
+  };
+})();
+export const ZONE_EMBLEM_NAMES = Object.keys(ZONE_EMBLEMS);
+export function zoneEmblem(name) { return ZONE_EMBLEMS[name] || null; }
+
 export function drawBiomeBanner(ctx, name, timer, low = false) {
   if (timer <= 0 || !name) return;
   const f = Math.max(0, Math.min(1, timer / 2));
   // Blink out over the last third instead of a true alpha fade (flat palette).
   if (f < 0.35 && Math.floor(performance.now() / 90) % 2 === 0) return;
-  const label = "- " + name + " -";      // font-safe (no arrow glyphs in FONT_3x5)
+  const em = ZONE_EMBLEMS[name];
   const y = low ? 42 : 16;
-  const w = label.length * 4 - 1;
-  const x = ((W - w) / 2) | 0;
-  rect(ctx, x - 5, y - 2, w + 10, 11, 34);           // dark glass plate
-  rect(ctx, x - 5, y - 2, w + 10, 1, 33);            // neon top/bottom trim
-  rect(ctx, x - 5, y + 8, w + 10, 1, 32);
-  textOutlinedCentered(ctx, label, y + 1, 42, 34, 1);
+  const tw = name.length * 4 - 1, lead = em ? 12 : 0;
+  const cw = 3 + lead + tw + 3;
+  const x = ((W - cw) / 2) | 0;
+  rect(ctx, x, y - 2, cw, 11, 34);                   // dark glass plate
+  rect(ctx, x, y - 2, cw, 1, 33);                    // neon top/bottom trim
+  rect(ctx, x, y + 8, cw, 1, 32);
+  rect(ctx, x, y - 1, 1, 9, 36);                     // bevel: the lit left edge,
+  rect(ctx, x + cw - 1, y - 1, 1, 9, 0);             // the shaded right one
+  if (em) {
+    bevelWell(ctx, x + 2, y - 1, 9, 9, em.face);     // the emblem's window
+    drawSprite(ctx, em.spr, x + 3, y);
+  }
+  textOutlined(ctx, name, x + 3 + lead, y + 1, 42, 34, 1);
 }
 
 // THE WRECK fade — the last stretch of the run-ending beat closes to black in
@@ -693,13 +722,42 @@ function placeIdx(place) { return place === 1 ? 5 : place === 2 ? 2 : place === 
 // sound buttons (top-right), which sit over the canvas there.
 export const PROGRESS = { x0: 30, x1: 128, y: 10 };
 
+// ── BEVELS ── 1 px of light on the top and left edges and 1 px of shadow on
+// the bottom and right: a raised plate, or the other way round, a recessed
+// well (the gauges sit in these). The 16-bit moulded-panel look, in the
+// theme's indigos. Static.
+export const BEVEL = { face: 28, hi: 36, lo: 0, well: 34 };
+export function bevelPlate(ctx, x, y, w, h, face = BEVEL.face, hi = BEVEL.hi, lo = BEVEL.lo) {
+  rect(ctx, x, y, w, h, face);
+  rect(ctx, x, y, w, 1, hi);
+  rect(ctx, x, y, 1, h, hi);
+  rect(ctx, x, y + h - 1, w, 1, lo);
+  rect(ctx, x + w - 1, y, 1, h, lo);
+}
+export function bevelWell(ctx, x, y, w, h, face = BEVEL.well) {
+  bevelPlate(ctx, x, y, w, h, face, BEVEL.lo, BEVEL.hi);
+}
+// The bottom panel's four gauge wells: speed | race clock | lives | nitro.
+export const HUD_WELLS = [[2, 45], [51, 36], [91, 34], [128, 30]];
+
+// The speed readout's colour, by how fast you're going: white off the line,
+// warming through pale yellow and gold to orange flat out; a boost reads past
+// the top in nitrous blue.
+export function speedIdx(kmh, topKmh) {
+  if (kmh > topKmh) return 13;
+  if (kmh >= topKmh - 15) return 9;
+  if (kmh >= topKmh * 0.75) return 5;
+  if (kmh >= topKmh * 0.5) return 21;
+  return 1;
+}
+
 // d: { place, total, gap, lead, pct, time, speed, lives, nitro, boostFrac,
 //      ready, draft, field: [{ p (0..1 progress), swatch, isPlayer }] }
 export function drawRaceHud(ctx, d) {
   const t = performance.now();
   // ── Top strip: place, gap to the car ahead (or your lead), % complete ──
-  rect(ctx, 0, 0, W, 9, 34);
-  rect(ctx, 0, 8, W, 1, 36);
+  // A raised plate (bevelled).
+  bevelPlate(ctx, -1, 0, W + 2, 9);
   const flashOn = d.placeFlash > 0 && Math.floor(t / 100) % 2 === 0;
   text(ctx, "P" + d.place + "/" + d.total, 4, 2, flashOn ? (d.placeUp ? 17 : 6) : d.place <= 3 ? 5 : 1);
   if (d.gap != null && Number.isFinite(d.gap)) {
@@ -712,7 +770,7 @@ export function drawRaceHud(ctx, d) {
   // ── Progress bar: the whole field on one line, the flag at the end ──
   const { x0, x1, y } = PROGRESS;
   const span = x1 - 6 - x0;
-  rect(ctx, x0 - 2, y - 1, x1 - x0 + 4, 6, 34);            // plate
+  bevelWell(ctx, x0 - 2, y - 1, x1 - x0 + 4, 6);           // a recessed slot
   rect(ctx, x0, y + 1, span, 2, 23);                       // track
   for (let i = 0; i < 4; i++) {                            // chequered flag
     rect(ctx, x1 - 5 + (i & 1) * 2, y + (i >> 1) * 2, 2, 2, (i === 0 || i === 3) ? 1 : 0);
@@ -729,22 +787,19 @@ export function drawRaceHud(ctx, d) {
     rect(ctx, fx - 1, y, 2, 4, 1);                          // you: white, outlined
   }
 
-  // ── Bottom panel: speed | race clock | lives | nitro ──
+  // ── Bottom panel: speed | race clock | lives | nitro, each in its well ──
   const panelTop = H - 22;
   rect(ctx, 0, panelTop, W, 22, 28);
   rect(ctx, 0, panelTop, W, 1, 33);
   rect(ctx, 0, panelTop + 1, W, 1, 36);
   rect(ctx, 0, H - 1, W, 1, 0);
-  for (const sx of [48, 88, 126]) {
-    rect(ctx, sx, panelTop + 4, 1, 15, 34);
-    rect(ctx, sx + 1, panelTop + 4, 1, 15, 36);
-  }
-  // Speed — a boost reads past 200 in nitrous blue.
-  drawSprite(ctx, ICN_SPEED, 3, panelTop + 7);
+  for (const [wx, ww] of HUD_WELLS) bevelWell(ctx, wx, panelTop + 4, ww, 17);
+  // Speed, coloured by how fast you're going (speedIdx).
+  drawSprite(ctx, ICN_SPEED, 4, panelTop + 7);
   const topKmh = PHYS.topSpeedKmh || 200;
   const kmh = Math.round(d.speed / PHYS.maxSpeed * topKmh);
-  text(ctx, pad(kmh, 3), 13, panelTop + 9, kmh > topKmh ? 13 : kmh >= topKmh - 5 ? 5 : 1);
-  text(ctx, "KMH", 13, panelTop + 15, 38);
+  text(ctx, pad(kmh, 3), 14, panelTop + 9, speedIdx(kmh, topKmh));
+  text(ctx, "KMH", 14, panelTop + 15, 38);
   // Race clock.
   const clk = raceClock(d.time);
   text(ctx, clk.slice(0, clk.indexOf(".")), 54, panelTop + 9, 1);
@@ -753,11 +808,11 @@ export function drawRaceHud(ctx, d) {
   const livesCount = Math.max(0, d.lives || 0);
   const lastBeat = livesCount === 1 && Math.floor(t / 260) % 2 === 0;
   for (let i = 0; i < 3; i++) {
-    const x = 92 + i * 8;
+    const x = 93 + i * 8;
     if (i < livesCount && !(i === 0 && lastBeat)) drawSprite(ctx, ICN_HEART, x, panelTop + 8);
     else rect(ctx, x + 1, panelTop + 9, 5, 4, 0);
   }
-  text(ctx, "LIVES", 92, panelTop + 15, 38);
+  text(ctx, "LIVES", 93, panelTop + 15, 38);
   // Nitro — the bar fills pale blue; full it strobes READY; burning it drains.
   const bx = 130, bw = 26, by = panelTop + 8;
   rect(ctx, bx - 1, by - 1, bw + 2, 6, 0);
@@ -847,20 +902,63 @@ function boardLine(b, flash) {
   return null;
 }
 
-export function drawRaceResults(ctx, res, copied = false) {
-  const t = performance.now();
-  const flash = Math.floor(t / 300) % 2 === 0;
-  rect(ctx, 0, 0, W, H, 27);
+// ── THE PODIUM (2026-12-17) ── The results stand in front of the night city:
+// the title's skyline at half height on a lower street, the sky glowing down
+// to it, and a podium in the street with the top three cars on their steps,
+// edged in gold, silver and bronze. The street sits as low as the action bar
+// allows (about 70 px up) but always clear of the table above it, and on a
+// short screen the city stoops (under half height) so it stays under the
+// table too. Static, apart from the stars, a few windows and the winner's glint.
+export const PODIUM = { stepW: 16, steps: [{ place: 2, dx: -24, h: 12 }, { place: 1, dx: -8, h: 16 }, { place: 3, dx: 8, h: 9 }] };
+export function podiumStreet(textEnd) {
+  return Math.min(H - 4, Math.max(H - 70, textEnd + 33));
+}
+// The city's height scale: half the title's, less if the table sits close.
+// The tallest tower is 90 (45 at half) plus its 5-px mast.
+export function podiumCityScale(hz, textEnd) {
+  return Math.max(0.2, Math.min(0.5, (hz - textEnd - 7) / 90));
+}
+function drawPodiumScene(ctx, t, hz, rows, k = 0.5) {
+  rect(ctx, 0, 0, W, hz, 27);
+  for (const [dy, idx] of [[48, 28], [34, 29], [22, 30], [12, 31]]) {
+    rect(ctx, 0, hz - dy, W, dy, idx);
+    ditherRect(ctx, 0, hz - dy - 2, W, 2, idx, 0, 2);
+  }
   for (const st of GO_STARS) {
+    if (st.y > hz - 52) continue;                     // the glow washes them out
     const tw = (Math.floor(t / 420) + st.ph) % 6;
     if (tw < 2) continue;
     rect(ctx, st.x, st.y, 1, 1, tw === 2 ? 36 : 38);
   }
-  if (!res) return;
+  drawSkyline(ctx, t, hz, k);
+  rect(ctx, 0, hz, W, H - hz, 34);                    // the street
+  rect(ctx, 0, hz, W, 1, 36);
+  if (!rows) return;
+  for (const { place, dx, h } of PODIUM.steps) {
+    const x = 80 + dx, top = hz - h, c = placeIdx(place);
+    bevelPlate(ctx, x, top, PODIUM.stepW, h, 36, 38, 34);
+    rect(ctx, x, top, PODIUM.stepW, 1, c);            // the step's metal edge
+    text(ctx, String(place), x + 7, top + 3, c);
+    const r = rows[place - 1];
+    const spr = r && (r.isPlayer ? selectedSprite() : r.sprite);
+    if (spr) drawSprite(ctx, spr, x + 3, top - spr.length);
+    if (place === 1 && r && (Math.floor(t / 250) % 4) === 0) {
+      rect(ctx, x + 7, top - 18, 1, 3, 1);            // the winner's glint
+      rect(ctx, x + 6, top - 17, 3, 1, 1);
+    }
+  }
+}
+
+export function drawRaceResults(ctx, res, copied = false) {
+  const t = performance.now();
+  const flash = Math.floor(t / 300) % 2 === 0;
+  if (!res) { drawPodiumScene(ctx, t, H - 70, null); return; }
   const rowH = 9;
   const bl = boardLine(res.board, flash);
   const totalH = 22 + 4 + 20 + 10 + 10 + (bl ? 10 : 0) + rowH * res.rows.length + 6 + 12 + 10 + (res.daily ? 10 : 0);
   let y = Math.max(4, ((H * 0.66 - totalH) / 2) | 0);
+  const hz = podiumStreet(y + totalH);
+  drawPodiumScene(ctx, t, hz, res.rows, podiumCityScale(hz, y + totalH));
 
   // Banner — a neon sign: FINISHED in cyan, DNF in magenta.
   const dnf = !res.place;

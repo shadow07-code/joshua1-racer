@@ -845,6 +845,7 @@ function endRace(dnf) {
   const rows = [p, ...g.racers].map((r) => ({
     name: r.isPlayer ? p.name : r.name,
     swatch: r.swatch,
+    sprite: r.isPlayer ? null : r.sprite,   // the podium parks the top three (yours: your livery)
     isPlayer: !!r.isPlayer,
     time: r.isPlayer ? (dnf ? Infinity : p.finishTime) : projectedTime(r, t, L),
   })).sort((a, b) => a.time - b.time);

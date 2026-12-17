@@ -478,6 +478,11 @@ const ramp = (dz, x) => { const r = { z: g.player.z + dz, x, lane: 2, used: new 
   const row = rows.find((x) => x.name === r.name);
   add("D7 ...and the results list it as a DNF, last", !!row && row.time === Infinity && rows[rows.length - 1] === row,
     rows.map((x) => `${x.name} ${Number.isFinite(x.time) ? x.time.toFixed(1) : "DNF"}`).join(", "));
+  const mineRow = rows.find((x) => x.isPlayer);
+  add("D7b every rival's row carries its car for the podium (yours is drawn from the garage)",
+    rows.length > 1 && rows.filter((x) => !x.isPlayer).every((x) => { const rv = g.racers.find((q) => q.name === x.name); return !!rv && x.sprite === rv.sprite && Array.isArray(x.sprite); })
+      && !!mineRow && !mineRow.sprite,
+    rows.map((x) => `${x.name} ${x.sprite ? "car" : "-"}`).join(", "));
 
   // Shove a rival into its last barrel: WRECKED!
   r = rival();
