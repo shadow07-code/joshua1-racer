@@ -33,3 +33,6 @@ manifest-checksum.txt
 
 # The headless test kit (tests/README.md): development only, never deployed.
 tests/
+
+# Play Store listing art (store/README.md): for the Play Console, not the site.
+store/
