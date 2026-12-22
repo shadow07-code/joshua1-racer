@@ -1,7 +1,7 @@
 {
   "name": "Joshua 1 Racer",
   "short_name": "Joshua1",
-  "description": "An 8-bit GameBoy-style top-down car racing game. Endless survival, two maps, chiptune music.",
+  "description": "Neon pixel-art racing. Weave through traffic, burn nitrous and beat five rivals to the line.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

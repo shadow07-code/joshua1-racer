@@ -1,12 +1,18 @@
 # Joshua 1 Racer
 
-A 2D 8-bit GameBoy-style top-down car racing game. Endless survival mode, two maps (City + Jungle), 5 AI competitors on Medium or Hard, chiptune music in Bm/Gm, and a wanted-meter chase system — cops in the city, tigers + elephants in the jungle.
+A top-down pixel-art racing game. Weave through traffic, burn nitrous and beat
+five rivals over eight career races, then take on the daily race, which gives
+everyone the same road. World boards keep the best times for every race. The car
+accelerates on its own: you only steer.
 
-Pure vanilla HTML5 Canvas + JS. No build step, no dependencies. Installable as a PWA.
+Plain HTML5 Canvas and ES modules, no build step and no dependencies. Installs as
+a PWA and plays offline after the first visit.
+
+Play it: https://joshua1-racer.vercel.app
 
 ## Run locally
 
-Open `index.html` directly in any modern browser, or serve it for full PWA features:
+Serve the folder with any static server and open the URL it prints:
 
 ```
 npx serve .
@@ -14,51 +20,39 @@ npx serve .
 python -m http.server 5500
 ```
 
-Then open the printed URL.
-
 ## Controls
 
-- **Desktop:** Left/Right arrows = steer, M = mute, P = pause, Esc = back to menu. Car auto-accelerates (no brake).
-- **Mobile:** Tap the left/right half of the screen to steer. Car auto-accelerates (no brake).
+- **Phone:** tap the left or right side of the screen to steer; hold both for nitrous.
+- **Keyboard:** arrows or A/D steer (both together for nitrous), Enter fires a full
+  tank, M mutes, P pauses, Esc goes back.
 
-## Optional: generate PNG icons for older iOS
-
-The PWA ships with SVG icons in the manifest, which work on all modern browsers. If you want PNG fallbacks (older iOS Safari, some app stores), open `tools/generate-icons.html` in a browser and click each download button — save the PNGs into `icons/`, then add the corresponding entries back into `manifest.webmanifest`.
-
-## Deploy to Vercel
+## Tests
 
 ```
-npm i -g vercel
-vercel             # first run — accept defaults
-vercel --prod      # gives you the shareable prod URL
+node tests/run_all.mjs
 ```
 
-Share the prod URL with friends. On first load, an "Add to Home Screen" banner appears so they can install it as a real app.
+Runs the shipped game headlessly in Node (see `tests/README.md`).
 
-## Project layout
+## Icons
 
-```
-index.html
-manifest.webmanifest
-sw.js
-vercel.json
-icons/
-src/
-  main.js          # game loop + state machine
-  config.js        # palette, dims, tunables
-  input.js         # keyboard + touch
-  audio.js         # chiptune engine + Bm/Gm tracker + SFX
-  render.js        # canvas helpers
-  sprites.js       # pixel grids
-  road.js          # curvy bottom-up scroll
-  maps.js          # city + jungle data
-  scoring.js       # score + high-score persistence
-  hud.js
-  pwa.js           # SW register + install banner
-  entities/
-    player.js
-    ai.js
-    hazards.js
-    pickups.js
-    cops.js        # cops / tigers / elephants
-```
+`node tools/make-icons.mjs` draws every icon from the game's own sprites into
+`icons/` and `store/icon-512.png`. Bump `VERSION` in `sw.js` afterwards: installed
+copies serve icons from their cache.
+
+## Deploy
+
+Pushing to `main` deploys to Vercel. `.vercelignore` keeps the tests, tools, Play
+Store files and the Android project off the site.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `index.html`, `manifest.webmanifest`, `sw.js` | The page, install info and offline support |
+| `src/main.js` | The game loop, states and collisions |
+| `src/config.js` | The palette and every tuning number |
+| `src/entities/` | Your car, rivals, traffic, ramps, the helicopter and smoke |
+| `src/hud.js`, `src/ui.js` | Everything drawn on the canvas, and the HTML menus |
+| `api/leaderboard.js` | The world boards |
+| `store/` | Google Play listing art and text |

@@ -36,3 +36,6 @@ tests/
 
 # Play Store listing art (store/README.md): for the Play Console, not the site.
 store/
+
+# Dev scripts (tools/make-icons.mjs builds the icons).
+tools/
