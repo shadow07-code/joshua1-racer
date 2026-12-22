@@ -36,7 +36,7 @@ function pad(num, len) {
 // at any screen height — which is exactly how the old screen broke (the install
 // pill was hard-coded to canvas y67 and landed on top of the daily strip).
 const T_LOGO_Y  = 9;                 // "JOSHUA 1" at scale 3
-const T_SUB_Y   = 28;                // "RACING" at scale 2
+const T_SUB_Y   = 28;                // "RACER" at scale 2
 const T_CHIP_Y  = 44;                // best-score chip (2 rows)
 const T_CHIP_H  = 21;
 const T_DAILY_Y = T_CHIP_Y + T_CHIP_H + 4;   // 69 — daily strip, welded under the chip
@@ -314,7 +314,7 @@ export function drawTitleScreen(ctx, info) {
   const ph = t % 6200, stutter = ph < 80 || (ph > 160 && ph < 230);
   neonText(ctx, "JOSHUA", logoX, T_LOGO_Y, 3, 33, 41, 42);
   neonText(ctx, "1", logoX + 7 * 12, T_LOGO_Y, 3, 33, 41, 42, !stutter);
-  neonText(ctx, "RACING", ((W - (6 * 4 * 2 - 2)) / 2) | 0, T_SUB_Y, 2, 32, 31, 43);
+  neonText(ctx, "RACER", ((W - (5 * 4 * 2 - 2)) / 2) | 0, T_SUB_Y, 2, 32, 31, 43);
 
   // ── Career chip — who you are, how far up the ladder, and the race on offer ──
   const chipW = 132, chipX = ((W - chipW) / 2) | 0, rowH = 10;

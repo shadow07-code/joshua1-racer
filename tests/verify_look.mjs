@@ -3,7 +3,7 @@
 // of dithering, exhaust that reads as air rather than debris, and a neon
 // title whose road stays still. F (2026-12-17): the roadside props; G: the
 // lights after dark; H: the effects on and round your car; I: the HUD and
-// screens (speed colour, bevels, zone title cards, the podium).
+// screens (speed colour, bevels, zone title cards, the podium); J: one name.
 import { pathToFileURL, fileURLToPath } from "node:url";
 import path from "node:path";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");   // the repo root
@@ -590,6 +590,33 @@ const sameSet = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
   const plainRows = res(1); plainRows.rows.forEach((r) => { r.sprite = null; r.isPlayer = false; });
   let threw = null; try { shot(plainRows); hud.drawRaceResults(ctx, null); } catch (e) { threw = e.message; }
   add("I12 rows without cars (and no results at all) still draw", threw === null, threw || "");
+}
+
+// ══ J. ONE NAME (2026-12-22): the game is "Joshua 1 Racer" everywhere ════════
+{
+  const hud = await imp("src/hud.js");
+  const { readFileSync } = await import("node:fs");
+  const read = (f) => readFileSync(path.join(ROOT, f), "utf8");
+  CLOCK = 1000;                                                              // the "1" is lit (no stutter)
+  reset(); hud.drawTitleScreen(ctx, { name: "PLAYER1", career: { unlocked: 1, selected: 1, best: {} },
+    race: { id: 1, name: "CITY SPRINT", length: 11800, unlock: 3 }, races: 8 });
+  const title = REC;
+  const shape = (rects) => {                                                 // the lit cells, moved to 0,0
+    const x0 = Math.min(...rects.map((r) => r.x)), y0 = Math.min(...rects.map((r) => r.y));
+    return new Set(rects.map((r) => [r.x - x0, r.y - y0, r.w, r.h].join()));
+  };
+  const spelt = (str, scale) => { reset(); render.text(ctx, str, 0, 0, 1, scale); return shape(REC); };
+  const line = (core, y0, y1) => title.filter((r) => r.c === PALETTE[core] && r.y >= y0 && r.y < y1);
+  const top = line(42, 5, 27), sub = line(43, 24, 42);
+  add("J1 the neon logo spells JOSHUA 1 over RACER", sameSet(shape(top), spelt("JOSHUA 1", 3)) && sameSet(shape(sub), spelt("RACER", 2)));
+  const mid = (rs) => (Math.min(...rs.map((r) => r.x)) + Math.max(...rs.map((r) => r.x + r.w))) / 2;
+  add("J2 ...both lines centred", Math.abs(mid(top) - W / 2) <= 1 && Math.abs(mid(sub) - W / 2) <= 1, `${mid(top)} / ${mid(sub)} of ${W / 2}`);
+  const other = ["index.html", "manifest.webmanifest", "privacy.html", "README.md", "store/listing.md", "store/README.md", "src/dailyrace.js", "src/hud.js"]
+    .filter((f) => /joshua\s*1\s*racing/i.test(read(f)));
+  const html = read("index.html"), man = JSON.parse(read("manifest.webmanifest"));
+  const labels = [man.name, man.short_name, (/<title>([^<]*)</.exec(html) || [])[1], (/apple-mobile-web-app-title" content="([^"]*)"/.exec(html) || [])[1]];
+  add("J3 the page, menus, listing and share line never call it anything else", other.length === 0 && /JOSHUA 1 RACER<\/div>/.test(read("index.html")), other.join(", "));
+  add("J4 the tab, the install name and the label under the icon are the full name", labels.every((n) => n === "Joshua 1 Racer"), labels.join(" / "));
 }
 
 console.log("");
